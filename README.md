@@ -4,6 +4,12 @@
 
 面向：刚接触 5GC 的研发 / 测试 / 运维人员，以及需要对外讲清楚"一条 PDU 会话到底经过了哪些网元、发了什么消息"的汇报场景。
 
+## 在线直接看（不用下载）
+
+**https://kflyb.github.io/5gc-interactive-atlas/**
+
+点开就是图册，手机、平板、电脑浏览器都能用，发给别人只需要发这一个网址。
+
 ## 内容
 
 ### 1. 网元关系（13 个网元）
@@ -44,9 +50,10 @@ SUPI、SUCI、GPSI、DNN、S-NSSAI、F-TEID、PDR / FAR / QER / URR、Session-AM
 
 ## 用法
 
-1. 下载 `5GC交互图册.html`
-2. 双击用 Chrome / Edge 打开（离线可用，文件自包含，无外部依赖）
-3. 汇报时按 `F11` 全屏；右侧报文区可「放大」「复制」
+1. 打开 **https://kflyb.github.io/5gc-interactive-atlas/** 直接看；
+2. 需要离线 / 内网演示时，下载 `index.html`（或 `5GC交互图册.html`，两者内容相同）
+3. 双击用 Chrome / Edge 打开（离线可用，文件自包含，无外部依赖）
+4. 汇报时按 `F11` 全屏；右侧报文区可「放大」「复制」
 
 ## 关于报文示例
 
@@ -61,6 +68,17 @@ SUPI、SUCI、GPSI、DNN、S-NSSAI、F-TEID、PDR / FAR / QER / URR、Session-AM
 - [UERANSIM](https://github.com/aligungr/UERANSIM) — 开源 UE 与 gNB 模拟器（无硬件也能跑通全流程）
 - [telekom/5g-trace-visualizer](https://github.com/telekom/5g-trace-visualizer) — 抓包转 SVG 时序图
 - [gollumw/TelcoLadder](https://github.com/gollumw/TelcoLadder) — pcap 信令分析与失败归因
+
+## 许可协议
+
+本仓库采用**内容与代码分离**的双许可：
+
+| 范围 | 涉及文件 | 许可 |
+|---|---|---|
+| 文档与图文内容 | 各 `.md`、`.docx`、`.png`，以及 HTML 页面内的文字说明、流程图、报文示例 | **CC BY-NC 4.0**（署名 · 非商业性使用）— 见 [LICENSE-CONTENT.md](./LICENSE-CONTENT.md) |
+| 程序代码 | HTML 内的 HTML/CSS/JS、`gen_*.py` | **MIT** — 见 [LICENSE](./LICENSE) |
+
+简单说：**学习、转载、课堂讲解、内部培训都可以，注明出处即可；不能拿去卖钱或做收费交付。** 需要商用请单独联系作者授权。
 
 ## 声明
 
