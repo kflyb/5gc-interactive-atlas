@@ -6,9 +6,12 @@
 
 ## 在线直接看（不用下载）
 
-**https://kflyb.github.io/5gc-interactive-atlas/**
+**图册版（精确、报文并排）：** https://kflyb.github.io/5gc-interactive-atlas/
+**星环版（三维、彩虹信令）：** https://kflyb.github.io/5gc-interactive-atlas/ring.html
 
-点开就是图册，手机、平板、电脑浏览器都能用，发给别人只需要发这一个网址。
+点开就能看，手机、平板、电脑都能用，发给别人只需要发网址。
+
+两个版本的分工：图册版适合逐条对照报文讲解；星环版适合开场演示、讲"谁连谁、一条流程怎么走"，可以拖动旋转、点网元看职责、播放流程看彩虹光点流动。
 
 ## 内容
 

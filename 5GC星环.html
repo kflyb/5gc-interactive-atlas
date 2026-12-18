@@ -1,0 +1,777 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<title>5GC 星环 · 三维网元与信令可视化</title>
+<style>
+:root{
+  --fov:640px;
+}
+*{box-sizing:border-box; margin:0; padding:0; -webkit-tap-highlight-color:transparent}
+html,body{height:100%; overflow:hidden}
+body{
+  font-family:"Noto Sans SC","PingFang SC","Microsoft YaHei",system-ui,sans-serif;
+  color:var(--text); background:radial-gradient(120% 90% at 50% 0%, var(--bg1), var(--bg2) 70%, var(--bg3));
+  transition:background .5s ease, color .3s ease;
+}
+body.theme-dark{
+  --bg1:#0a1836; --bg2:#050b1c; --bg3:#02050f;
+  --text:#dce8ff; --dim:#7f97bd; --line:rgba(120,165,235,.16);
+  --panel:rgba(10,20,42,.72); --panel-line:rgba(120,165,235,.22);
+  --chip:rgba(255,255,255,.06); --chip-on:rgba(90,150,255,.22);
+  --accent:#54a0ff; --shadow:0 24px 70px rgba(0,0,0,.55);
+  --label-bg:rgba(6,12,26,.72); --label-line:rgba(120,165,235,.28);
+}
+body.theme-light{
+  --bg1:#f7fbff; --bg2:#e4eefa; --bg3:#d6e4f6;
+  --text:#0f2544; --dim:#5c7899; --line:rgba(30,80,150,.16);
+  --panel:rgba(255,255,255,.80); --panel-line:rgba(30,80,150,.18);
+  --chip:rgba(255,255,255,.72); --chip-on:rgba(60,130,240,.16);
+  --accent:#1b6fe0; --shadow:0 24px 70px rgba(20,60,120,.18);
+  --label-bg:rgba(255,255,255,.86); --label-line:rgba(30,80,150,.22);
+}
+#stage{position:fixed; inset:0; width:100%; height:100%; display:block; cursor:grab}
+#stage.dragging{cursor:grabbing}
+
+header{
+  position:fixed; top:0; left:0; right:0; height:58px; z-index:20;
+  display:flex; align-items:center; gap:14px; padding:0 20px;
+  background:linear-gradient(180deg, var(--bg1) 0%, transparent 100%);
+  pointer-events:none;
+}
+header > *{pointer-events:auto}
+.brand{display:flex; align-items:baseline; gap:10px}
+.brand b{font-size:16px; letter-spacing:1px}
+.brand span{font-size:11.5px; color:var(--dim)}
+.spacer{flex:1}
+.seg{display:flex; background:var(--chip); border:1px solid var(--panel-line); border-radius:11px; padding:3px; gap:2px; backdrop-filter:blur(14px)}
+.seg button{
+  border:none; background:transparent; color:var(--dim); font-family:inherit; font-size:12.5px;
+  padding:6px 14px; border-radius:8px; cursor:pointer; transition:.18s;
+}
+.seg button.on{background:var(--accent); color:#fff; box-shadow:0 4px 16px rgba(84,160,255,.35)}
+.seg button:hover:not(.on){color:var(--text)}
+
+#flowbar{
+  position:fixed; left:16px; top:74px; width:212px; z-index:18;
+  display:flex; flex-direction:column; gap:6px;
+  max-height:calc(100% - 190px); overflow:auto; padding-right:2px;
+  transition:opacity .3s, transform .3s;
+}
+#flowbar.hide{opacity:0; transform:translateX(-14px); pointer-events:none}
+#flowbar .fh{font-size:11px; color:var(--dim); letter-spacing:1px; padding:2px 4px 4px}
+.fchip{
+  display:flex; align-items:center; gap:8px; text-align:left;
+  background:var(--chip); border:1px solid var(--panel-line); color:var(--text);
+  font-family:inherit; font-size:12.5px; padding:8px 11px; border-radius:10px;
+  cursor:pointer; transition:.16s; backdrop-filter:blur(10px);
+}
+.fchip:hover{border-color:var(--accent); transform:translateX(2px)}
+.fchip.on{background:var(--chip-on); border-color:var(--accent); color:var(--accent); font-weight:700}
+.fchip i{width:6px; height:6px; border-radius:50%; background:currentColor; opacity:.7; flex:none}
+.fchip em{margin-left:auto; font-style:normal; font-size:10.5px; color:var(--dim); font-family:ui-monospace,monospace}
+
+#panel{
+  position:fixed; right:16px; top:74px; width:352px; z-index:19;
+  max-height:calc(100% - 190px); overflow:auto;
+  background:var(--panel); border:1px solid var(--panel-line); border-radius:16px;
+  padding:16px 16px 18px; backdrop-filter:blur(18px); box-shadow:var(--shadow);
+  transition:opacity .3s, transform .3s;
+}
+#panel.hide{opacity:0; transform:translateX(16px); pointer-events:none}
+.p-top{display:flex; align-items:center; gap:10px; margin-bottom:4px}
+.p-dot{width:12px; height:12px; border-radius:50%; flex:none; box-shadow:0 0 14px currentColor}
+.p-ttl{font-size:15.5px; font-weight:700; line-height:1.3}
+.p-sub{font-size:11.5px; color:var(--dim); font-family:ui-monospace,monospace; margin-top:2px}
+.p-sec{margin-top:14px}
+.p-sec h4{font-size:10.5px; letter-spacing:1.4px; color:var(--dim); font-weight:600; margin-bottom:6px}
+.p-sec p{font-size:12.5px; line-height:1.75; color:var(--text); opacity:.94}
+.tags{display:flex; flex-wrap:wrap; gap:5px}
+.tag{font-family:ui-monospace,monospace; font-size:10.5px; padding:2px 7px; border-radius:5px;
+  background:var(--chip); border:1px solid var(--panel-line); color:var(--dim)}
+.tag.hi{color:var(--accent); border-color:var(--accent)}
+.p-mono{font-family:ui-monospace,monospace; font-size:11.5px; color:var(--dim); line-height:1.7; word-break:break-all}
+
+footer{
+  position:fixed; left:0; right:0; bottom:0; z-index:20;
+  display:flex; flex-direction:column; gap:8px; padding:10px 20px 16px;
+  background:linear-gradient(0deg, var(--bg2) 20%, transparent 100%);
+  pointer-events:none;
+}
+footer > *{pointer-events:auto}
+#rainbow{height:3px; border-radius:3px; background:var(--line); overflow:hidden; position:relative}
+#rainbow i{position:absolute; inset:0 auto 0 0; width:0%; border-radius:3px;
+  background:linear-gradient(90deg,#a855f7,#6366f1,#22d3ee,#34d399,#fbbf24,#f97316,#ef4444);
+  transition:width .45s cubic-bezier(.3,.8,.3,1); box-shadow:0 0 14px rgba(120,200,255,.5)}
+.tr{display:flex; align-items:center; gap:8px; flex-wrap:wrap}
+.tr button{
+  background:var(--chip); border:1px solid var(--panel-line); color:var(--text);
+  font-family:inherit; font-size:12.5px; padding:7px 13px; border-radius:9px; cursor:pointer; transition:.16s;
+  backdrop-filter:blur(10px);
+}
+.tr button:hover{border-color:var(--accent); color:var(--accent)}
+.tr .play{background:linear-gradient(135deg,#2f7df6,#7c3aed); border:none; color:#fff; font-weight:700; min-width:78px}
+.tr .play:hover{color:#fff; filter:brightness(1.12)}
+.tr .cnt{font-family:ui-monospace,monospace; font-size:12px; color:var(--dim); margin-left:2px}
+.tr .sp{display:flex; gap:3px; margin-left:6px; align-items:center}
+.tr .sp button{padding:4px 9px; font-size:11px}
+.tr .sp button.on{background:var(--accent); color:#fff; border-color:transparent}
+#nowmsg{
+  font-size:12px; color:var(--text); opacity:.9; font-family:ui-monospace,monospace;
+  white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:100%;
+}
+#hint{
+  position:fixed; left:50%; bottom:96px; transform:translateX(-50%); z-index:15;
+  font-size:11.5px; color:var(--dim); letter-spacing:.5px; opacity:.85; pointer-events:none;
+  transition:opacity .6s;
+}
+#hint.gone{opacity:0}
+#legend{
+  position:fixed; left:18px; bottom:98px; z-index:15; display:flex; flex-direction:column; gap:7px;
+  font-size:11.5px; color:var(--dim); transition:opacity .3s; pointer-events:none;
+}
+#legend.hide{opacity:0; visibility:hidden}
+#legend div{display:flex; align-items:center; gap:7px}
+#legend i{width:9px; height:9px; border-radius:50%; flex:none; box-shadow:0 0 10px currentColor; background:currentColor}
+#legend em{font-style:normal; font-family:ui-monospace,monospace; opacity:.7; margin-left:2px}
+::-webkit-scrollbar{width:6px; height:6px}
+::-webkit-scrollbar-thumb{background:var(--line); border-radius:6px}
+::-webkit-scrollbar-track{background:transparent}
+
+@media (max-width:900px){
+  header{height:52px; padding:0 12px; gap:8px}
+  .brand span{display:none}
+  .brand b{font-size:14px}
+  #flowbar{
+    left:0; right:0; top:auto; bottom:104px; width:auto; max-height:120px;
+    flex-direction:row; flex-wrap:nowrap; overflow-x:auto; overflow-y:hidden;
+    padding:0 12px 6px;
+  }
+  #flowbar .fh{display:none}
+  .fchip{flex:none; font-size:11.5px; padding:6px 10px}
+  .fchip em{display:none}
+  #panel{
+    left:10px; right:10px; width:auto; top:auto; bottom:236px; max-height:38%;
+    transform:none;
+  }
+  #panel.hide{transform:translateY(10px)}
+  #hint{display:none}
+  #legend{display:none}
+  .tr .sp{display:none}
+}
+</style>
+</head>
+<body class="theme-dark">
+<canvas id="stage"></canvas>
+
+<header>
+  <div class="brand"><b>5GC 星环</b><span>三维网元拓扑 · 彩虹信令流</span></div>
+  <div class="spacer"></div>
+  <div class="seg" id="modeSeg">
+    <button data-mode="explore" class="on">探索拓扑</button>
+    <button data-mode="flow">流程演绎</button>
+  </div>
+  <div class="seg" id="themeSeg">
+    <button data-theme="dark" class="on">深空</button>
+    <button data-theme="light">云雾</button>
+  </div>
+</header>
+
+<aside id="flowbar" class="hide"><div class="fh">选择一条信令流程</div></aside>
+
+<section id="panel" class="hide"></section>
+
+<div id="hint">拖动旋转 · 滚轮缩放 · 点击网元看职责</div>
+<div id="legend"></div>
+
+<footer>
+  <div id="rainbow"><i></i></div>
+  <div class="tr">
+    <button id="prev">◀ 上一步</button>
+    <button id="play" class="play">▶ 播放</button>
+    <button id="next">下一步 ▶</button>
+    <button id="reset">↺ 重置</button>
+    <div class="sp" id="speedBox">
+      <button data-sp="1" class="on">1×</button>
+      <button data-sp="1.6">1.6×</button>
+      <button data-sp="2.5">2.5×</button>
+    </div>
+    <div class="cnt" id="cnt">—</div>
+    <div id="nowmsg" style="flex:1; min-width:0"></div>
+  </div>
+</footer>
+
+<script>
+const DATA = {"nodes":[{"id":"UE","cn":"终端（UE）","z":"ext","sub":"","desc":"NAS（N1）的终点。请求里带上 PDU Session ID、DNN、S-NSSAI，经 Uu 空口由 gNB 接入 5GC。","ifaces":["N1 · NAS","Uu · RRC"],"dir":"—（不在源码仓库）","o5":"—","tip":"","peers":null},{"id":"RAN","cn":"3GPP 基站（gNB）","z":"ext","sub":"gNB","desc":"终结 N2（NGAP）与 N3（GTP-U）。为会话建立无线承载 DRB、把 QFI 映射到 DRB，并分配自己这侧的 N3 隧道端点（AN Tunnel Info）。","ifaces":["Uu · RRC","N2 · NGAP","N3 · GTP-U"],"dir":"—（不在源码仓库）","o5":"—","tip":"","peers":null},{"id":"AMF","cn":"接入与移动性管理功能","z":"core","sub":"","desc":"5G 的“总机”：终结 UE 的 NAS（N1）与基站的 NGAP（N2），负责注册、移动性与可达性管理。会话建立时按 S-NSSAI + DNN 选 SMF，并把 SMF 交来的 N1/N2 消息分别转发给 UE 和基站。","ifaces":["N1 · NAS","N2 · NGAP","N11","N8","N12","N15","N22"],"dir":"NFs/amf：internal/{gmm, nas, ngap, sbi}","o5":"src/amf ✓","tip":"","peers":null},{"id":"SMF","cn":"会话管理功能","z":"core","sub":"","desc":"整条流程的“导演”：建 SM 上下文、取签约与策略、通过 N4 控制 UPF、组装 N1/N2 消息。会话的建立、修改、释放都由它发起。","ifaces":["N11","N4 · PFCP","N7","N10","N40","Nbsf"],"dir":"NFs/smf：internal/{sbi, pfcp, context}","o5":"src/smf ✓（gsm-sm.c 为状态机）","tip":"","peers":null},{"id":"UPF","cn":"用户面功能","z":"user","sub":"","desc":"真正搬运数据的网元：终结 N3 的 GTP-U 隧道，按 SMF 下发的 PDR / FAR / QER / URR 做匹配、转发、限速与统计，经 N6 连到 DN。","ifaces":["N3 · GTP-U","N4 · PFCP","N6"],"dir":"NFs/upf（Go）","o5":"src/upf ✓","tip":"","peers":null},{"id":"DN","cn":"数据网络（DN）","z":"ext","sub":"数据网络","desc":"互联网或企业专网。通过 N6 与 UPF 相连，UE 的 IP 地址由 UPF 地址池或 DN 侧提供。","ifaces":["N6"],"dir":"—","o5":"—","tip":"","peers":null},{"id":"AUSF","cn":"鉴权服务功能","z":"sbi","sub":"Nausf","desc":"执行 5G-AKA / EAP-AKA' 鉴权，向 UDM 取鉴权向量。属于注册阶段的网元，PDU 会话建立时安全上下文已经就绪，所以不在 16 步主链上。","ifaces":["N12","N13"],"dir":"NFs/ausf（Go）","o5":"src/ausf ✓","tip":"","peers":null},{"id":"UDM","cn":"统一数据管理","z":"sbi","sub":"Nudm","desc":"签约数据与鉴权凭证的“服务窗口”：AMF / SMF 通过 N8、N10 取数据、订变更；真正的数据落在 UDR。","ifaces":["N8","N10","N13","N35"],"dir":"NFs/udm（Go）","o5":"src/udm ✓","tip":"","peers":null},{"id":"PCF","cn":"策略控制功能","z":"sbi","sub":"Npcf","desc":"会话策略的“规则制定者”：给出 PCC 规则、5QI、ARP、QFI、Session-AMBR 与计费规则。","ifaces":["N7","N15"],"dir":"NFs/pcf（Go）","o5":"src/pcf ✓","tip":"","peers":null},{"id":"NSSF","cn":"网络切片选择功能","z":"sbi","sub":"Nnssf","desc":"为 UE 选择允许的 S-NSSAI 与对应的切片实例（AMF 集合）。AMF 在选 SMF 之前用它定切片。","ifaces":["N22"],"dir":"NFs/nssf（Go）","o5":"src/nssf ✓","tip":"","peers":null},{"id":"NEF","cn":"网络开放功能","z":"sbi","sub":"Nnef","desc":"把 5GC 能力（事件订阅、QoS、位置等）以 API 开放给外部 AF。不在会话建立主路径上；对内按需调用 UDM / PCF / NSSF 等服务化接口。","ifaces":[],"dir":"NFs/nef（Go）","o5":"—（无此网元）","tip":"open5gs 没有 NEF、CHF，做能力开放或融合计费时只能选 free5GC。","peers":"all"},{"id":"UDR","cn":"统一数据存储","z":"sbi","sub":"Nudr","desc":"数据库层：存签约、策略、鉴权与上下文。只被 UDM / PCF 等通过 Nudr 读写，不直接对外。","ifaces":["N35"],"dir":"NFs/udr（Go）","o5":"src/udr ✓","tip":"","peers":null},{"id":"CHF","cn":"计费功能","z":"sbi","sub":"Nchf","desc":"融合在线 / 离线计费：接收 SMF 上报的用量并生成话单。","ifaces":["N40"],"dir":"NFs/chf（Go）","o5":"—（无此网元）","tip":"","peers":null},{"id":"BSF","cn":"绑定支持功能","z":"sbi","sub":"Nbsf","desc":"记录“这个 UE 的会话绑定到哪个 PCF”，让后续网元能找回同一个 PCF。","ifaces":["Nbsf"],"dir":"NFs/bsf（Go）","o5":"src/bsf ✓","tip":"","peers":null},{"id":"NRF","cn":"网络仓储功能","z":"pub","sub":"Nnrf","desc":"服务注册与发现中心：每个网元启动时注册，调用方先“发现”再调用。SBA 的通讯录。","ifaces":[],"dir":"NFs/nrf（Go）","o5":"src/nrf ✓","tip":"全部 15 个网元都向 NRF 注册；图中没有画 15 条线，点击 NRF 即高亮全网元。","peers":"all"},{"id":"SCP","cn":"服务通信代理","z":"pub","sub":"Nscp","desc":"SBI 消息的中转代理：支持间接通信、负载均衡与安全域隔离（相当于服务化架构里的“反向代理”）。","ifaces":[],"dir":"NFs/scp（Go）","o5":"src/scp ✓","tip":"是否经过 SCP 取决于部署配置（直接通信 / 间接通信两种模式）。","peers":"all"}],"edges":[{"a":"UE","b":"RAN","label":"Uu · RRC","k":"acc","proto":"Uu · RRC（空口）"},{"a":"UE","b":"AMF","label":"N1 · NAS","k":"acc","proto":"NAS（5GMM + 5GSM），逻辑接口"},{"a":"RAN","b":"AMF","label":"N2 · NGAP","k":"acc","proto":"NGAP（SCTP）"},{"a":"RAN","b":"UPF","label":"N3 · GTP-U","k":"usr","proto":"GTP-U（UDP 2152）"},{"a":"AMF","b":"SMF","label":"N11","k":"ctrl","proto":"Nsmf_PDUSession（HTTP/2）"},{"a":"SMF","b":"UPF","label":"N4 · PFCP","k":"n4","proto":"PFCP（UDP 8805）"},{"a":"UPF","b":"DN","label":"N6","k":"usr","proto":"IP（普通转发）"},{"a":"AMF","b":"UDM","label":"N8","k":"sbi","proto":"Nudm_UECM / Nudm_SDM"},{"a":"SMF","b":"UDM","label":"N10","k":"sbi","proto":"Nudm_SDM / Nudm_UECM"},{"a":"AMF","b":"AUSF","label":"N12","k":"sbi","proto":"Nausf_UEAuthentication"},{"a":"AUSF","b":"UDM","label":"N13","k":"sbi","proto":"Nudm_UEAuthentication"},{"a":"AMF","b":"PCF","label":"N15","k":"sbi","proto":"Npcf_AMPolicyControl"},{"a":"AMF","b":"NSSF","label":"N22","k":"sbi","proto":"Nnssf_NSSelection"},{"a":"SMF","b":"PCF","label":"N7","k":"sbi","proto":"Npcf_SMPolicyControl"},{"a":"SMF","b":"CHF","label":"N40","k":"sbi","proto":"Nchf_ConvergedCharging"},{"a":"SMF","b":"BSF","label":"Nbsf","k":"sbi","proto":"Nbsf_Management"},{"a":"UDM","b":"UDR","label":"N35","k":"sbi","proto":"Nudr_DataRepository"}],"flows":[{"id":"est","chip":"PDU 会话建立","name":"PDU 会话建立 · 逐步动画","keys":["UE","RAN","AMF","SMF","UDM","PCF","UPF","DN"],"steps":[{"n":1,"a":"UE","b":"AMF","k":"nas","label":"PDU Session Establishment Req","msg":"N1 NAS：PDU Session Establishment Request","proto":"NAS（5GSM）· UE → AMF · 经 Uu 与 N2 透传","dir":"UE → AMF（经 (R)AN）","desc":"终端要一条“能上网的管道”。请求里带三样关键东西：用哪个切片（S-NSSAI）、去哪个数据网（DNN）、给这条会话编个号（PDU Session ID，1–15）。AMF 收到后按签约与本地配置选一个 SMF。","ps":["PDU Session ID","DNN","S-NSSAI","Request Type = initial","N1 SM container"],"resp":false},{"n":2,"a":"AMF","b":"SMF","k":"sbi","label":"CreateSMContext Request","msg":"Nsmf_PDUSession_CreateSMContext Request（HTTP/2 POST）","proto":"SBI · N11","dir":"AMF → SMF","desc":"AMF 把 UE 的请求原样装进 N1 SM 容器转给 SMF，同时交代“谁在接入、从哪接入、现在在哪”。SMF 为这次会话建一条 SM 上下文，生成 SM Context ID，后面每一步都靠它引用这次会话。","ps":["SUPI","DNN","S-NSSAI","PDU Session ID","N1 SM container","AMF ID","接入类型","用户位置"],"resp":false},{"n":3,"a":"SMF","b":"UDM","k":"sbi","label":"Nudm_SDM Get / Subscribe","msg":"Nudm_SDM_Get + Nudm_SDM_Subscribe（另含 Nudm_UECM_Registration）","proto":"SBI · N10","dir":"SMF → UDM","desc":"先确认这个用户到底被允许用哪些 DNN 和切片、会话级速率上限是多少；顺便登记“这个 UE 的会话由我这个 SMF 服务”，并订阅签约变更。","ps":["SUPI","DNN","S-NSSAI"],"resp":false},{"n":4,"a":"UDM","b":"SMF","k":"sbi","label":"签约数据响应","msg":"Nudm_SDM_Get Response（会话管理签约数据）","proto":"SBI · N10（响应）","dir":"UDM → SMF","desc":"拿回会话管理签约：允许的 DNN / S-NSSAI 列表、默认 QoS 参数、会话聚合速率上限（Session-AMBR）。","ps":["允许的 DNN / S-NSSAI","默认 5QI / ARP","Session-AMBR"],"resp":true},{"n":5,"a":"SMF","b":"PCF","k":"sbi","label":"Npcf_SMPolicyControl Create","msg":"Npcf_SMPolicyControl_Create Request","proto":"SBI · N7","dir":"SMF → PCF","desc":"向 PCF 要这次会话的策略：给几条 PCC 规则、各自什么 QoS、要不要计费。SMF 把 DNN、切片、接入类型、用户位置一并告诉 PCF。","ps":["SUPI","DNN","S-NSSAI","PDU Session ID","接入类型","用户位置"],"resp":false},{"n":6,"a":"PCF","b":"SMF","k":"sbi","label":"策略决策 201 Created","msg":"Npcf_SMPolicyControl_Create Response（201 Created）","proto":"SBI · N7（响应）","dir":"PCF → SMF","desc":"PCF 给出策略：每个 QoS 流的 5QI、ARP、QFI、上下行 Session-AMBR，以及计费规则。SMF 拿到后就能准备建用户面了。","ps":["PCC 规则","5QI","ARP","QFI","Session-AMBR","计费规则"],"resp":true},{"n":7,"a":"SMF","b":"UPF","k":"n4","label":"PFCP Session Establishment Req","msg":"PFCP Session Establishment Request","proto":"N4 · PFCP（UDP 8805）","dir":"SMF → UPF","desc":"第一次碰用户面。SMF 在 UPF 上装四条规则：PDR 负责匹配报文，FAR 决定往哪送，QER 管限速，URR 管计费统计。UPF 会回一个自己分配的 N3 侧 F-TEID。","ps":["SEID","PDR","FAR","QER","URR","UE IP（如由 SMF 分配）"],"resp":false},{"n":8,"a":"UPF","b":"SMF","k":"n4","label":"PFCP Establishment Response","msg":"PFCP Session Establishment Response","proto":"N4（响应）","dir":"UPF → SMF","desc":"UPF 建好这条会话的转发规则，把自己这一侧的 F-TEID（UPF 的 N3 地址 + TEID）带回来。到这一步 UPF 侧就绪，但下行还指不到基站。","ps":["Cause = Success","UPF 侧 F-TEID","SEID"],"resp":true},{"n":9,"a":"SMF","b":"AMF","k":"sbi","label":"Namf N1N2MessageTransfer","msg":"Namf_Communication_N1N2MessageTransfer","proto":"SBI · N11","dir":"SMF → AMF","desc":"SMF 一次给 AMF 两样东西：一份给 UE 的 NAS 接受消息（N1），说明会话建好了、分配了什么 IP；一份给基站的 N2 SM 信息，列出 QoS 流和 UPF 的 N3 隧道信息。","ps":["N1: PDU Session Establishment Accept（PDU Session ID, QoS rules, 会话 AMBR, UE IP）","N2: QoS Flow 列表（QFI / 5QI / ARP）","UPF 侧 F-TEID"],"resp":false},{"n":10,"a":"AMF","b":"RAN","k":"nas","label":"N2 Resource Setup Request","msg":"N2 PDU Session Resource Setup Request（NGAP）","proto":"N2 · NGAP（SCTP）","dir":"AMF → (R)AN","desc":"AMF 把 N2 SM 信息和 NAS 接受消息交给基站，基站开始为这条会话分配无线资源。","ps":["NAS PDU（Accept）","PDUSessionResourceSetupRequestTransfer","QoS Flow 配置"],"resp":false},{"n":11,"a":"RAN","b":"UE","k":"nas","label":"RRC Reconfiguration","msg":"RRC Reconfiguration（空口重配）","proto":"Uu · RRC","dir":"(R)AN → UE","desc":"基站与 UE 重配空口：建立数据无线承载（DRB），把 QFI 映射到 DRB，同时把 NAS 接受消息带给 UE。","ps":["DRB","QFI → DRB 映射","NAS Accept"],"resp":false},{"n":12,"a":"RAN","b":"AMF","k":"nas","label":"N2 Resource Setup Response","msg":"PDU Session Resource Setup Response（NGAP）","proto":"N2 · NGAP（响应）","dir":"(R)AN → AMF","desc":"基站把 AN Tunnel Info（基站侧 N3 地址 + TEID）回给 AMF。没有这个，UPF 的下行报文送不到基站。","ps":["AN Tunnel Info（gNB 侧 F-TEID）"],"resp":true},{"n":13,"a":"AMF","b":"SMF","k":"sbi","label":"Nsmf UpdateSMContext","msg":"Nsmf_PDUSession_UpdateSMContext Request","proto":"SBI · N11","dir":"AMF → SMF","desc":"AMF 把基站侧隧道信息交给 SMF；SMF 据此去改 UPF 的下行转发目的。","ps":["AN Tunnel Info","PDU Session ID"],"resp":false},{"n":14,"a":"SMF","b":"UPF","k":"n4","label":"PFCP Session Modification","msg":"PFCP Session Modification Request","proto":"N4 · PFCP","dir":"SMF → UPF","desc":"把 FAR 里“下行往哪送”从空改成基站侧 F-TEID。上下行双向隧道到这一刻才真正闭环。","ps":["FAR（AN F-TEID）","SEID"],"resp":false},{"n":15,"a":"SMF","b":"AMF","k":"sbi","label":"UpdateSMContext Response","msg":"Nsmf_PDUSession_UpdateSMContext Response","proto":"SBI · N11（响应）","dir":"SMF → AMF","desc":"SMF 回复 AMF，会话进入运行态（open5gs 状态机进入 operational）。此后可按需再发 N4 Modification 增删 QoS 流。","ps":["Cause","可选携带 N1/N2 消息（如隧道更新）"],"resp":true},{"n":16,"a":"UE","b":"DN","k":"usr","label":"用户面数据通路","msg":"用户面：UE ↔ (R)AN ↔ UPF ↔ DN","proto":"N3 · GTP-U（用户面）","dir":"UE ⇄ (R)AN ⇄ UPF ⇄ DN","desc":"报文从 UE 出发，经空口到基站，被封装进 GTP-U 隧道送到 UPF，再经 N6 进入 DN。QFI 放在 GTP-U 扩展头里，供 UPF 做 QoS 执行与计费统计。","ps":["GTP-U（TEID）","QFI","UE IP 五元组"],"resp":false}]},{"id":"reg","chip":"初始注册","name":"初始注册（鉴权 + 安全 + 取签约）· 逐步动画","keys":["UE","RAN","AMF","AUSF","UDM","NSSF"],"steps":[{"n":1,"a":"UE","b":"RAN","k":"nas","label":"Registration Request","msg":"N1 NAS：Registration Request（5GMM 0x41）","proto":"NAS · N1（Uu RRC 携带）","dir":"UE → (R)AN","desc":"终端发起注册：带 SUCI（或 5G-GUTI）、注册类型（initial）、请求的 NSSAI、UE 安全能力。带 5G-GUTI 时 AMF 能认出它；带 SUCI 时后面必须鉴权。","ps":["SUCI / 5G-GUTI","Registration type = initial","Requested NSSAI","UE Security Capability"],"resp":false},{"n":2,"a":"RAN","b":"AMF","k":"nas","label":"Initial UE Message (NGAP)","msg":"NGAP InitialUEMessage（带 Registration Request + 用户位置）","proto":"N2 · NGAP（SCTP 38412）","dir":"(R)AN → AMF","desc":"基站把 NAS 消息封进 NGAP 的 InitialUEMessage：附 RAN UE NGAP ID、接入类型（3GPP）、用户位置（TAI + 小区）、RRC 建立原因。AMF 若没见过这个 UE，会分配 AMF UE NGAP ID。","ps":["RAN UE NGAP ID","User Location Information","RRC Establishment Cause","NAS-PDU"],"resp":false},{"n":3,"a":"AMF","b":"AUSF","k":"sbi","label":"Nausf Auth Request","msg":"Nausf_UEAuthentication_Authenticate Request（N12）","proto":"SBI · N12","dir":"AMF → AUSF","desc":"UE 不能直接连 AUSF，AMF 把 SUCI、服务网络名、接入类型交给 AUSF 代为鉴权。","ps":["SUCI","Serving Network Name","接入类型"],"resp":false},{"n":4,"a":"AUSF","b":"UDM","k":"sbi","label":"Nudm UEAuthentication Get","msg":"Nudm_UEAuthentication_Get Request（N13）","proto":"SBI · N13","dir":"AUSF → UDM","desc":"AUSF 向 UDM 要鉴权向量：UDM 用 SUCI 解出 SUPI，选鉴权方法（如 5G-AKA），生成 RAND / AUTN / XRES*。","ps":["SUCI","Serving Network Name"],"resp":false},{"n":5,"a":"UDM","b":"AUSF","k":"sbi","label":"鉴权向量响应","msg":"Nudm_UEAuthentication_Get Response（RAND、AUTN、XRES*、SUPI）","proto":"SBI · N13（响应）","dir":"UDM → AUSF","desc":"UDM 返回鉴权向量与 SUPI。XRES* 留在网络侧，不给终端；终端只拿到 RAND、AUTN。","ps":["RAND","AUTN","XRES*","SUPI"],"resp":true},{"n":6,"a":"AUSF","b":"AMF","k":"sbi","label":"Auth 201 + RAND/AUTN","msg":"Nausf_UEAuthentication_Authenticate Response（201，含 RAND、AUTN）","proto":"SBI · N12（响应）","dir":"AUSF → AMF","desc":"AUSF 把要发给终端的 RAND、AUTN 交给 AMF，并生成鉴权上下文（authCtxId），供第 9 步确认用。","ps":["RAND","AUTN","authCtxId"],"resp":true},{"n":7,"a":"AMF","b":"UE","k":"nas","label":"Authentication Request","msg":"N1 NAS：Authentication Request（5GMM 0x56，带 RAND + AUTN）","proto":"NAS · N1（经 NGAP 透传）","dir":"AMF → UE","desc":"终端用 SIM 卡里的根密钥验证 AUTN（确认网络不是假冒的），再由 RAND 算出 RES。","ps":["RAND","AUTN","ngKSI（密钥集标识）"],"resp":false},{"n":8,"a":"UE","b":"AMF","k":"nas","label":"Authentication Response","msg":"N1 NAS：Authentication Response（5GMM 0x57，带 RES*）","proto":"NAS · N1","dir":"UE → AMF","desc":"终端把算出的 RES 发回 AMF。AMF 自己不比，转给 AUSF 去比。","ps":["RES*"],"resp":false},{"n":9,"a":"AMF","b":"AUSF","k":"sbi","label":"确认鉴权结果（confirm）","msg":"Nausf_UEAuthentication_Authenticate Confirm（PUT …/ue-authentications/{authCtxId}/confirm）","proto":"SBI · N12","dir":"AMF → AUSF","desc":"AMF 把 RES* 交回 AUSF 确认。AUSF 比对成功才认为鉴权通过，并把 SUPI 告诉 AMF。","ps":["RES*","authCtxId"],"resp":false},{"n":10,"a":"AUSF","b":"AMF","k":"sbi","label":"确认成功 + SUPI","msg":"确认响应：鉴权成功并返回 SUPI","proto":"SBI · N12（响应）","dir":"AUSF → AMF","desc":"AUSF 回 200 并带上 SUPI：AMF 现在知道「这个终端是谁」了。","ps":["SUPI","鉴权结果"],"resp":true},{"n":11,"a":"AMF","b":"UE","k":"nas","label":"Security Mode Command","msg":"N1 NAS：Security Mode Command（5GMM 0x5D）","proto":"NAS · N1","dir":"AMF → UE","desc":"鉴权通过后开始加密：AMF 指定 NAS 加密算法与完整性保护算法，并带回重放保护的 IMEISV。此后 NAS 消息全部加密并带消息认证码。","ps":["选定空口加密算法（128-NEA）","完整性算法（128-NIA）","ngKSI","IMEISV"],"resp":false},{"n":12,"a":"UE","b":"AMF","k":"nas","label":"Security Mode Complete","msg":"N1 NAS：Security Mode Complete（5GMM 0x5E）","proto":"NAS · N1","dir":"UE → AMF","desc":"终端确认启用安全模式：双方的 NAS 信令从此用协商好的算法加解密。","ps":["—"],"resp":false},{"n":13,"a":"AMF","b":"UDM","k":"sbi","label":"SDM Get + UECM 登记","msg":"Nudm_SDM_Get + Nudm_UECM_Registration","proto":"SBI · N8","dir":"AMF → UDM","desc":"AMF 向 UDM 取接入与移动性签约（UE-AMBR、允许的 NSSAI 等），并在 UDM 登记「这个 UE 现在由我这个 AMF 服务」。","ps":["SUPI","Access & Mobility 签约","AMF 实例 ID"],"resp":false},{"n":14,"a":"UDM","b":"AMF","k":"sbi","label":"签约数据响应","msg":"Nudm_SDM_Get Response（AM 签约数据）","proto":"SBI · N8（响应）","dir":"UDM → AMF","desc":"拿回签约：UE-AMBR、允许的 NSSAI、服务区域等。AMF 据此决定给这个 UE 开放哪些切片。","ps":["UE-AMBR","Allowed NSSAI","Service Area"],"resp":true},{"n":15,"a":"AMF","b":"NSSF","k":"sbi","label":"Nnssf NSSelection（可选）","msg":"Nnssf_NSSelection_Get（切片选择）","proto":"SBI · N22（可选）","dir":"AMF → NSSF","desc":"请求的切片需要做网络切片选择时，AMF 问 NSSF 要「允许的 NSSAI + 候选 AMF 集合」。单切片、AMF 本地可判时这一步可省。","ps":["Requested NSSAI","TAI","Allowed NSSAI"],"resp":false},{"n":16,"a":"AMF","b":"UE","k":"nas","label":"Registration Accept","msg":"N1 NAS：Registration Accept（5GMM 0x42）","proto":"NAS · N1","dir":"AMF → UE","desc":"注册受理：分配 5G-GUTI、告知允许的 NSSAI、TAI 列表、周期性注册定时器、注册结果。UE 拿到后即可发起 PDU 会话建立。","ps":["5G-GUTI","Allowed NSSAI","TAI List","Registration Result"],"resp":false},{"n":17,"a":"UE","b":"AMF","k":"nas","label":"Registration Complete","msg":"N1 NAS：Registration Complete（5GMM 0x43）","proto":"NAS · N1","dir":"UE → AMF","desc":"Accept 里分配了新 5G-GUTI 时，UE 回 Registration Complete 确认收到。此后进入 CM-REGISTERED。","ps":["—"],"resp":false}]},{"id":"dereg","chip":"注销","name":"注销（UE 发起）· 逐步动画","keys":["UE","RAN","AMF","SMF","PCF","UDM","UPF"],"steps":[{"n":1,"a":"UE","b":"AMF","k":"nas","label":"Deregistration Request","msg":"N1 NAS：Deregistration Request（5GMM 0x45）","proto":"NAS · N1（经 (R)AN 透传）","dir":"UE → AMF","desc":"UE 要下线（关机 / 开飞行模式）：带 5G-GUTI、注销类型（UE initiated）、要注销的 PDU 会话 ID 列表（空 = 全部）。","ps":["5G-GUTI","Deregistration type","PDU Session ID 列表"],"resp":false},{"n":2,"a":"AMF","b":"SMF","k":"sbi","label":"ReleaseSMContext Request","msg":"Nsmf_PDUSession_ReleaseSMContext Request（POST …/sm-contexts/{ref}/release）","proto":"SBI · N11","dir":"AMF → SMF","desc":"AMF 对 UE 要注销的每个 PDU 会话调 SMF 释放会话上下文：SMF 要拆 N4、删策略、注销登记。","ps":["SM Context Ref","PDU Session ID"],"resp":false},{"n":3,"a":"SMF","b":"UPF","k":"n4","label":"PFCP Session Deletion Request","msg":"PFCP Session Deletion Request","proto":"N4 · PFCP（UDP 8805）","dir":"SMF → UPF","desc":"SMF 让 UPF 把这条会话的 PDR / FAR / QER / URR 全删掉（N4 会话释放），缓存的下行数据也一并丢弃。","ps":["SEID"],"resp":false},{"n":4,"a":"UPF","b":"SMF","k":"n4","label":"Deletion Response","msg":"PFCP Session Deletion Response（Cause = Success）","proto":"N4 · PFCP（响应）","dir":"UPF → SMF","desc":"UPF 释放 N4 会话并回执。","ps":["Cause"],"resp":true},{"n":5,"a":"SMF","b":"PCF","k":"sbi","label":"SMPolicyControl Delete","msg":"Npcf_SMPolicyControl_Delete","proto":"SBI · N7","dir":"SMF → PCF","desc":"SMF 通知 PCF 删掉这条会话的策略关联（PCC 规则失效）。","ps":["smPolicyId"],"resp":false},{"n":6,"a":"SMF","b":"UDM","k":"sbi","label":"UECM 注销（SMF）","msg":"Nudm_UECM_Deregistration（SMF 登记注销）","proto":"SBI · N10","dir":"SMF → UDM","desc":"SMF 在 UDM 删掉「这条会话归我管」的登记。","ps":["SUPI","PDU Session ID"],"resp":false},{"n":7,"a":"SMF","b":"AMF","k":"sbi","label":"ReleaseSMContext Response","msg":"Nsmf_PDUSession_ReleaseSMContext Response（204 / 200）","proto":"SBI · N11（响应）","dir":"SMF → AMF","desc":"SMF 回执：会话上下文已释放完。","ps":["—"],"resp":true},{"n":8,"a":"AMF","b":"UDM","k":"sbi","label":"UECM 注销（AMF）","msg":"Nudm_UECM_Deregistration（AMF 登记注销）","proto":"SBI · N8","dir":"AMF → UDM","desc":"AMF 在 UDM 注销「这个 UE 由我服务」，并退订签约变更。","ps":["SUPI","UE ID"],"resp":false},{"n":9,"a":"AMF","b":"UE","k":"nas","label":"Deregistration Accept","msg":"N1 NAS：Deregistration Accept（5GMM 0x46）","proto":"NAS · N1","dir":"AMF → UE","desc":"AMF 回注销接受。到这一步 UE 变为 CM-DEREGISTERED，网络侧上下文被清理。若是网络侧发起（维护 / 签约删除），方向相反：AMF → UE 发 Deregistration Request（0x47），UE 回 Accept（0x48）。","ps":["—"],"resp":false}]},{"id":"srvreq","chip":"服务请求","name":"服务请求（UE 触发，空闲态 → 连接态）· 逐步动画","keys":["UE","RAN","AMF","SMF","UPF"],"steps":[{"n":1,"a":"UE","b":"RAN","k":"nas","label":"Service Request","msg":"N1 NAS：Service Request（5GMM 0x4C）","proto":"NAS · N1（Uu RRC 携带）","dir":"UE → (R)AN","desc":"终端空闲态下要发数据：发 Service Request，带服务类型（data）、待激活的 PDU 会话 ID 列表、上行包过滤器。","ps":["Service type = data","PDU Session ID 列表","UL 包过滤器"],"resp":false},{"n":2,"a":"RAN","b":"AMF","k":"nas","label":"NGAP 转发 Service Request","msg":"NGAP InitialUEMessage（或 UplinkNASTransport）携带 Service Request","proto":"N2 · NGAP","dir":"(R)AN → AMF","desc":"基站把 Service Request 与 RAN UE NGAP ID、用户位置一起送给 AMF。","ps":["RAN UE NGAP ID","User Location"],"resp":false},{"n":3,"a":"AMF","b":"SMF","k":"sbi","label":"UpdateSMContext（ACTIVATING）","msg":"Nsmf_PDUSession_UpdateSMContext Request（upCnxState = ACTIVATING）","proto":"SBI · N11","dir":"AMF → SMF","desc":"AMF 对需要激活的每个 PDU 会话请求 SMF 恢复用户面：带 UE 位置、接入类型（RAT）。","ps":["SM Context Ref","upCnxState = ACTIVATING","UE 位置"],"resp":false},{"n":4,"a":"SMF","b":"UPF","k":"n4","label":"PFCP Modification（激活）","msg":"PFCP Session Modification Request（激活转发）","proto":"N4 · PFCP","dir":"SMF → UPF","desc":"SMF 让 UPF 恢复这条会话的转发规则（修改 FAR），必要时补分配 / 确认隧道端点。","ps":["SEID","Update FAR"],"resp":false},{"n":5,"a":"UPF","b":"SMF","k":"n4","label":"Modification Response","msg":"PFCP Session Modification Response","proto":"N4 · PFCP（响应）","dir":"UPF → SMF","desc":"UPF 回执：规则已恢复。","ps":["Cause"],"resp":true},{"n":6,"a":"SMF","b":"AMF","k":"sbi","label":"UpdateSMContext Response（带 N2 信息）","msg":"Nsmf_PDUSession_UpdateSMContext Response（含 PDU Session Resource Setup Request Transfer）","proto":"SBI · N11（响应）","dir":"SMF → AMF","desc":"SMF 回 AMF：会话已激活，并附上基站要用的 N2 SM 信息（QoS 流、UPF 的 N3 隧道端点、会话 AMBR）。","ps":["n2SmInfo（NGAP transfer）","QoS Flow","UPF N3 F-TEID"],"resp":true},{"n":7,"a":"AMF","b":"RAN","k":"nas","label":"N2 Resource Setup Request","msg":"N2 PDU Session Resource Setup Request（NGAP）","proto":"N2 · NGAP","dir":"AMF → (R)AN","desc":"AMF 让基站为这条会话重新分配空口与 N3 资源。","ps":["NAS PDU","RequestTransfer","QoS Flow"],"resp":false},{"n":8,"a":"RAN","b":"UE","k":"nas","label":"RRC Reconfiguration","msg":"RRCReconfiguration（重建 DRB）","proto":"Uu · RRC","dir":"(R)AN → UE","desc":"基站和 UE 重建数据无线承载，并恢复 QFI → DRB 的映射。","ps":["DRB","QFI → DRB"],"resp":false},{"n":9,"a":"RAN","b":"AMF","k":"nas","label":"N2 Resource Setup Response","msg":"PDU Session Resource Setup Response（AN Tunnel Info）","proto":"N2 · NGAP（响应）","dir":"(R)AN → AMF","desc":"基站把 AN Tunnel Info（基站 N3 地址 + TEID）回给 AMF。","ps":["AN Tunnel Info"],"resp":true},{"n":10,"a":"AMF","b":"SMF","k":"sbi","label":"UpdateSMContext（AN Tunnel Info）","msg":"Nsmf_PDUSession_UpdateSMContext Request（n2SmInfo: PDU_RES_SETUP_RSP）","proto":"SBI · N11","dir":"AMF → SMF","desc":"AMF 把基站隧道信息交给 SMF。","ps":["AN Tunnel Info","upCnxState = ACTIVATED"],"resp":false},{"n":11,"a":"SMF","b":"UPF","k":"n4","label":"PFCP Modification（下行 → 基站）","msg":"PFCP Session Modification Request（Update FAR）","proto":"N4 · PFCP","dir":"SMF → UPF","desc":"把下行 FAR 指向基站 TEID，下行隧道闭环。","ps":["FAR Apply Action = FORW","Outer Header Creation"],"resp":false},{"n":12,"a":"UPF","b":"SMF","k":"n4","label":"Modification Response","msg":"PFCP Session Modification Response","proto":"N4 · PFCP（响应）","dir":"UPF → SMF","desc":"UPF 回执。","ps":["Cause"],"resp":true},{"n":13,"a":"SMF","b":"AMF","k":"sbi","label":"UpdateSMContext Response","msg":"Nsmf_PDUSession_UpdateSMContext Response（upCnxState = ACTIVATED）","proto":"SBI · N11（响应）","dir":"SMF → AMF","desc":"SMF 回 200：用户面已激活，AMF 把 UE 置回 CM-CONNECTED。","ps":["upCnxState = ACTIVATED"],"resp":true},{"n":14,"a":"UE","b":"UPF","k":"usr","label":"用户面恢复","msg":"用户面：UE ↔ (R)AN ↔ UPF ↔ DN 恢复通行","proto":"GTP-U（用户面）","dir":"UE ⇄ (R)AN ⇄ UPF ⇄ DN","desc":"隧道恢复，之前排队 / 新到的上下行数据开始通过。","ps":["GTP-U","QFI"],"resp":false}]},{"id":"paging","chip":"寻呼","name":"寻呼（下行数据到达 → 网络触发服务请求）· 逐步动画","keys":["UE","RAN","AMF","SMF","UPF"],"steps":[{"n":1,"a":"UPF","b":"SMF","k":"n4","label":"Session Report（Downlink Data）","msg":"PFCP Session Report Request（Report Type = Downlink Data Report）","proto":"N4 · PFCP","dir":"UPF → SMF","desc":"UE 空闲态时下行包到了 UPF：没有可用的 N3 隧道，按 FAR = BUFF 先缓存，并向 SMF 报告「有下行数据」。","ps":["Report Type = DLDR","PDR ID"],"resp":false},{"n":2,"a":"SMF","b":"UPF","k":"n4","label":"Session Report Response","msg":"PFCP Session Report Response","proto":"N4 · PFCP（响应）","dir":"SMF → UPF","desc":"SMF 确认收到报告（必要时让 UPF 继续缓存）。","ps":["Cause"],"resp":true},{"n":3,"a":"SMF","b":"AMF","k":"sbi","label":"N1N2MessageTransfer（请求寻呼）","msg":"Namf_Communication_N1N2MessageTransfer（Cause：请求寻呼 / UE 不可达）","proto":"SBI · N11","dir":"SMF → AMF","desc":"SMF 通知 AMF：「这个 UE 有下行数据」，请把 UE 叫醒（寻呼）。","ps":["PDU Session ID","Cause"],"resp":false},{"n":4,"a":"AMF","b":"RAN","k":"nas","label":"NGAP Paging","msg":"NGAP Paging（5G-S-TMSI + TAI 列表 + DRX）","proto":"N2 · NGAP","dir":"AMF → (R)AN","desc":"AMF 在 UE 注册过的 TAI 列表范围内找基站群发寻呼。用临时标识 5G-S-TMSI（不是 SUPI）以保护隐私。","ps":["5G-S-TMSI（UE Paging Identity）","TAI List for Paging","Paging DRX"],"resp":false},{"n":5,"a":"RAN","b":"UE","k":"nas","label":"空口寻呼（P-RNTI）","msg":"空口寻呼：P-RNTI 指路的寻呼消息（PCCH）","proto":"Uu · RRC / 空口信道","dir":"(R)AN → UE","desc":"基站在空口发寻呼。UE 按自己的 DRX 周期只在属于自己的寻呼时段监听。","ps":["P-RNTI","5G-S-TMSI","Paging Occasion"],"resp":false},{"n":6,"a":"UE","b":"RAN","k":"nas","label":"Service Request（响应寻呼）","msg":"N1 NAS：Service Request（5GMM 0x4C）","proto":"NAS · N1","dir":"UE → (R)AN","desc":"UE 听到自己被寻呼，发起 Service Request 响应（后续同「服务请求」流程）。","ps":["Service type = data","PDU Session ID"],"resp":false},{"n":7,"a":"RAN","b":"AMF","k":"nas","label":"NGAP 转发 Service Request","msg":"NGAP InitialUEMessage（或 UplinkNASTransport）携带 Service Request","proto":"N2 · NGAP","dir":"(R)AN → AMF","desc":"基站把 Service Request 转给 AMF。","ps":["RAN UE NGAP ID"],"resp":false},{"n":8,"a":"AMF","b":"SMF","k":"sbi","label":"UpdateSMContext（ACTIVATING）","msg":"Nsmf_PDUSession_UpdateSMContext Request（upCnxState = ACTIVATING）","proto":"SBI · N11","dir":"AMF → SMF","desc":"AMF 请 SMF 激活这条会话的用户面。","ps":["SM Context Ref","upCnxState = ACTIVATING"],"resp":false},{"n":9,"a":"SMF","b":"UPF","k":"n4","label":"PFCP Modification（激活）","msg":"PFCP Session Modification Request","proto":"N4 · PFCP","dir":"SMF → UPF","desc":"SMF 让 UPF 恢复转发规则。","ps":["SEID","Update FAR"],"resp":false},{"n":10,"a":"UPF","b":"SMF","k":"n4","label":"Modification Response","msg":"PFCP Session Modification Response","proto":"N4 · PFCP（响应）","dir":"UPF → SMF","desc":"UPF 回执。","ps":["Cause"],"resp":true},{"n":11,"a":"SMF","b":"AMF","k":"sbi","label":"UpdateSMContext Response（N2 信息）","msg":"Nsmf_PDUSession_UpdateSMContext Response（含 N2 SM info）","proto":"SBI · N11（响应）","dir":"SMF → AMF","desc":"SMF 把建 N2 资源要用的信息回给 AMF（QoS 流、UPF 的 N3 端点）。","ps":["n2SmInfo","QoS Flow"],"resp":true},{"n":12,"a":"AMF","b":"RAN","k":"nas","label":"N2 Resource Setup Request","msg":"N2 PDU Session Resource Setup Request（NGAP）","proto":"N2 · NGAP","dir":"AMF → (R)AN","desc":"AMF 让基站为这条会话恢复空口与 N3 资源。","ps":["NAS PDU","RequestTransfer"],"resp":false},{"n":13,"a":"RAN","b":"AMF","k":"nas","label":"N2 Resource Setup Response","msg":"PDU Session Resource Setup Response（AN Tunnel Info）","proto":"N2 · NGAP（响应）","dir":"(R)AN → AMF","desc":"基站回 AN Tunnel Info（基站 N3 地址 + TEID）。","ps":["AN Tunnel Info"],"resp":true},{"n":14,"a":"AMF","b":"SMF","k":"sbi","label":"UpdateSMContext（AN Tunnel Info）","msg":"Nsmf_PDUSession_UpdateSMContext Request（PDU_RES_SETUP_RSP）","proto":"SBI · N11","dir":"AMF → SMF","desc":"AMF 把基站隧道信息交给 SMF。","ps":["AN Tunnel Info"],"resp":false},{"n":15,"a":"SMF","b":"UPF","k":"n4","label":"PFCP Modification（下行 → 基站）","msg":"PFCP Session Modification Request（Update FAR）","proto":"N4 · PFCP","dir":"SMF → UPF","desc":"把下行 FAR 改成 FORW 并指向基站 TEID。","ps":["Apply Action = FORW","Outer Header Creation"],"resp":false},{"n":16,"a":"UPF","b":"SMF","k":"n4","label":"Modification Response","msg":"PFCP Session Modification Response","proto":"N4 · PFCP（响应）","dir":"UPF → SMF","desc":"UPF 回执。","ps":["Cause"],"resp":true},{"n":17,"a":"SMF","b":"AMF","k":"sbi","label":"UpdateSMContext Response","msg":"Nsmf_PDUSession_UpdateSMContext Response（upCnxState = ACTIVATED）","proto":"SBI · N11（响应）","dir":"SMF → AMF","desc":"SMF 回 200：用户面已恢复。","ps":["upCnxState = ACTIVATED"],"resp":true},{"n":18,"a":"UPF","b":"UE","k":"usr","label":"缓存的下行数据下发","msg":"用户面：UPF 把缓存的下行包经 N3 → 空口送到 UE","proto":"GTP-U（用户面）","dir":"UPF ⇄ (R)AN ⇄ UE ⇄ DN","desc":"隧道恢复后，UPF 把刚才缓存的下行数据发出去，后续数据正常通行。","ps":["GTP-U","QFI"],"resp":false}]},{"id":"anrel","chip":"AN 释放","name":"AN 释放（UE 上下文释放，回到空闲）· 逐步动画","keys":["UE","RAN","AMF","SMF","UPF"],"steps":[{"n":1,"a":"RAN","b":"AMF","k":"nas","label":"UE Context Release Request","msg":"NGAP UE Context Release Request（Cause = User Inactivity）","proto":"N2 · NGAP","dir":"(R)AN → AMF","desc":"基站发现 UE 一段时间没数据（或无线链路断了），请求 AMF 释放这个 UE 的 N2 连接。","ps":["RAN UE NGAP ID","Cause = User Inactivity"],"resp":false},{"n":2,"a":"AMF","b":"SMF","k":"sbi","label":"UpdateSMContext（DEACTIVATING）","msg":"Nsmf_PDUSession_UpdateSMContext Request（upCnxState = DEACTIVATING）","proto":"SBI · N11","dir":"AMF → SMF","desc":"AMF 通知 SMF：接入网要放了，请把用户面停用（转为可缓存状态）。","ps":["SM Context Ref","upCnxState = DEACTIVATING"],"resp":false},{"n":3,"a":"SMF","b":"UPF","k":"n4","label":"PFCP Modification（下行 → BUFF）","msg":"PFCP Session Modification Request（Upd FAR：Apply Action = BUFF | NOCP）","proto":"N4 · PFCP","dir":"SMF → UPF","desc":"SMF 把下行 FAR 从 FORW 改回 BUFF + NOCP：以后再有下行数据，UPF 先缓存并向 SMF 报告，从而触发寻呼（见「寻呼」流程）。","ps":["Apply Action = BUFF | NOCP"],"resp":false},{"n":4,"a":"UPF","b":"SMF","k":"n4","label":"Modification Response","msg":"PFCP Session Modification Response","proto":"N4 · PFCP（响应）","dir":"UPF → SMF","desc":"UPF 回执。","ps":["Cause"],"resp":true},{"n":5,"a":"SMF","b":"AMF","k":"sbi","label":"UpdateSMContext Response","msg":"Nsmf_PDUSession_UpdateSMContext Response（upCnxState = DEACTIVATED）","proto":"SBI · N11（响应）","dir":"SMF → AMF","desc":"SMF 确认：用户面已停用，会话进入可缓存状态。","ps":["upCnxState = DEACTIVATED"],"resp":true},{"n":6,"a":"AMF","b":"RAN","k":"nas","label":"UE Context Release Command","msg":"NGAP UE Context Release Command","proto":"N2 · NGAP","dir":"AMF → (R)AN","desc":"AMF 命令基站释放这个 UE 的 N2 上下文。","ps":["UE NGAP ID Pair"],"resp":false},{"n":7,"a":"RAN","b":"UE","k":"nas","label":"RRC Release","msg":"RRCRelease（可带 SuspendConfig）","proto":"Uu · RRC","dir":"(R)AN → UE","desc":"基站让 UE 回到 RRC_IDLE（或 RRC_INACTIVE）：断开无线连接，UE 保留注册信息和 5G-GUTI。","ps":["RRCRelease","suspendConfig（可选）"],"resp":false},{"n":8,"a":"RAN","b":"AMF","k":"nas","label":"UE Context Release Complete","msg":"NGAP UE Context Release Complete","proto":"N2 · NGAP（响应）","dir":"(R)AN → AMF","desc":"基站回执：N2 上下文已释放。AMF 把 UE 的 CM 状态置为 CM-IDLE。","ps":["—"],"resp":true}]},{"id":"pdumod","chip":"PDU 会话修改","name":"PDU 会话修改（策略更新触发）· 逐步动画","keys":["UE","RAN","AMF","SMF","PCF","UPF"],"steps":[{"n":1,"a":"PCF","b":"SMF","k":"sbi","label":"SMPolicyControl UpdateNotify","msg":"Npcf_SMPolicyControl_UpdateNotify Request（策略变更）","proto":"SBI · N7","dir":"PCF → SMF","desc":"PCF 主动推策略：新增 / 删除一条 PCC 规则、改 5QI 或 ARP、把 AMBR 调小、改变计费规则等。","ps":["smPolicyId","pccRules 变更","sessionAmbr"],"resp":false},{"n":2,"a":"SMF","b":"PCF","k":"sbi","label":"204 No Content","msg":"Npcf_SMPolicyControl_UpdateNotify Response（204）","proto":"SBI · N7（响应）","dir":"SMF → PCF","desc":"SMF 收下新策略。","ps":["—"],"resp":true},{"n":3,"a":"SMF","b":"UPF","k":"n4","label":"PFCP Modification（更新规则）","msg":"PFCP Session Modification Request（更新 QER / URR / FAR / PDR）","proto":"N4 · PFCP","dir":"SMF → UPF","desc":"SMF 把策略变化翻译成 N4 修改：按需更新 QER（限速）、URR、FAR（转发）或 PDR（匹配）。","ps":["QER / URR / FAR 更新","SEID"],"resp":false},{"n":4,"a":"UPF","b":"SMF","k":"n4","label":"Modification Response","msg":"PFCP Session Modification Response","proto":"N4 · PFCP（响应）","dir":"UPF → SMF","desc":"UPF 回执。","ps":["Cause"],"resp":true},{"n":5,"a":"SMF","b":"AMF","k":"sbi","label":"N1N2MessageTransfer（改会话）","msg":"Namf_Communication_N1N2MessageTransfer（N1: PDU Session Modification Command；N2: PDU Session Resource Modify Request Transfer）","proto":"SBI · N11","dir":"SMF → AMF","desc":"SMF 把「给 UE 的 5GSM 修改命令（0xCB）」和「给基站的 N2 资源修改请求」一起交给 AMF：新 QoS 规则、新 QoS 流、新 AMBR。","ps":["N1: Modification Command","N2: QosFlow Modify","QFI / 5QI / ARP"],"resp":false},{"n":6,"a":"AMF","b":"RAN","k":"nas","label":"N2 Resource Modify Request","msg":"N2 PDU Session Resource Modify Request（NGAP）","proto":"N2 · NGAP","dir":"AMF → (R)AN","desc":"AMF 让基站修改这条会话的 QoS 流资源（增删 QoS 流、改 QoS 参数）。","ps":["QosFlowModifyList","NAS PDU"],"resp":false},{"n":7,"a":"RAN","b":"UE","k":"nas","label":"RRCReconfiguration","msg":"RRCReconfiguration（改 DRB / QFI 映射，携带 NAS 修改命令）","proto":"Uu · RRC","dir":"(R)AN → UE","desc":"基站重配空口，并把 5GSM 修改命令带给 UE。","ps":["DRB","QFI 映射","NAS 修改命令"],"resp":false},{"n":8,"a":"RAN","b":"AMF","k":"nas","label":"N2 Resource Modify Response","msg":"PDU Session Resource Modify Response（NGAP）","proto":"N2 · NGAP（响应）","dir":"(R)AN → AMF","desc":"基站回执：空口重配完成。","ps":["—"],"resp":true},{"n":9,"a":"AMF","b":"SMF","k":"sbi","label":"UpdateSMContext（PDU_RES_MOD_RSP）","msg":"Nsmf_PDUSession_UpdateSMContext Request（n2SmInfoType = PDU_RES_MOD_RSP）","proto":"SBI · N11","dir":"AMF → SMF","desc":"AMF 把基站的修改结果转给 SMF。","ps":["n2SmInfoType = PDU_RES_MOD_RSP"],"resp":false},{"n":10,"a":"SMF","b":"AMF","k":"sbi","label":"UpdateSMContext Response","msg":"Nsmf_PDUSession_UpdateSMContext Response","proto":"SBI · N11（响应）","dir":"SMF → AMF","desc":"SMF 回执：N2 侧修改完成。","ps":["—"],"resp":true},{"n":11,"a":"UE","b":"SMF","k":"nas","label":"Modification Complete","msg":"5GSM：PDU Session Modification Complete（0xCC，经 UL NAS TRANSPORT）","proto":"NAS · N1 → N11 转交","dir":"UE → AMF → SMF","desc":"UE 应用新 QoS 规则后回 Modification Complete。UE 不接受则回 Modification Reject（0xCA）或 Command Reject（0xCD）。","ps":["—"],"resp":false}]},{"id":"pdurel","chip":"PDU 会话释放","name":"PDU 会话释放（UE 发起）· 逐步动画","keys":["UE","RAN","AMF","SMF","PCF","UDM","UPF"],"steps":[{"n":1,"a":"UE","b":"AMF","k":"nas","label":"Release Request","msg":"N1 5GSM：PDU Session Release Request（0xD1，装在 UL NAS TRANSPORT 里）","proto":"NAS · N1（5GSM）","dir":"UE → AMF","desc":"终端要拆掉一条会话（用户断开 / 关应用）：发 5GSM 释放请求，带 PDU Session ID 与 5GSM 原因。","ps":["PDU Session ID","5GSM Cause"],"resp":false},{"n":2,"a":"AMF","b":"SMF","k":"sbi","label":"UpdateSMContext（带 N1 释放请求）","msg":"Nsmf_PDUSession_UpdateSMContext Request（N1 SM：Release Request）","proto":"SBI · N11","dir":"AMF → SMF","desc":"AMF 把释放请求原样交给 SMF（同一个 /modify 操作）。","ps":["SM Context Ref","n1SmInfo（5GSM Release Request）"],"resp":false},{"n":3,"a":"SMF","b":"UPF","k":"n4","label":"PFCP Session Deletion Request","msg":"PFCP Session Deletion Request","proto":"N4 · PFCP","dir":"SMF → UPF","desc":"SMF 删 N4 会话：让 UPF 把这条会话的规则全部删掉、释放隧道与缓存。","ps":["SEID"],"resp":false},{"n":4,"a":"UPF","b":"SMF","k":"n4","label":"Deletion Response","msg":"PFCP Session Deletion Response（Cause = Success）","proto":"N4 · PFCP（响应）","dir":"UPF → SMF","desc":"UPF 回执。","ps":["Cause"],"resp":true},{"n":5,"a":"SMF","b":"AMF","k":"sbi","label":"N1N2MessageTransfer（释放命令 + 释放请求）","msg":"Namf_Communication_N1N2MessageTransfer（N1: PDU Session Release Command 0xD3；N2: PDU Session Resource Release Request Transfer）","proto":"SBI · N11","dir":"SMF → AMF","desc":"SMF 让 AMF 做两件事：告诉 UE「会话释放」（N1 命令），让基站释放空口资源（N2 请求）。","ps":["N1: Release Command","N2: Release Request Transfer"],"resp":false},{"n":6,"a":"AMF","b":"RAN","k":"nas","label":"N2 Resource Release Request","msg":"N2 PDU Session Resource Release Request（NGAP）","proto":"N2 · NGAP","dir":"AMF → (R)AN","desc":"AMF 让基站释放这条会话的空口与 N3 资源。","ps":["PDU Session ID"],"resp":false},{"n":7,"a":"RAN","b":"UE","k":"nas","label":"RRCReconfiguration（释放 DRB）","msg":"RRCReconfiguration（释放 DRB）+ N1：Release Command","proto":"Uu · RRC + NAS","dir":"(R)AN → UE","desc":"基站拆掉这条会话对应的 DRB，同时把 NAS 的 Release Command 带给 UE。","ps":["DRB 释放","NAS Release Command"],"resp":false},{"n":8,"a":"RAN","b":"AMF","k":"nas","label":"N2 Resource Release Response","msg":"PDU Session Resource Release Response（NGAP）","proto":"N2 · NGAP（响应）","dir":"(R)AN → AMF","desc":"基站回执：无线侧资源已释放。","ps":["—"],"resp":true},{"n":9,"a":"UE","b":"AMF","k":"nas","label":"Release Complete","msg":"N1 5GSM：PDU Session Release Complete（0xD4）","proto":"NAS · N1","dir":"UE → AMF","desc":"UE 回 Release Complete：本地资源已释放。","ps":["—"],"resp":false},{"n":10,"a":"AMF","b":"SMF","k":"sbi","label":"UpdateSMContext（转发完成）","msg":"Nsmf_PDUSession_UpdateSMContext Request（N1: Release Complete + n2SmInfo: PDU_RES_REL_RSP）","proto":"SBI · N11","dir":"AMF → SMF","desc":"AMF 把 UE 的完成消息与基站的响应转给 SMF。","ps":["n1SmInfo","n2SmInfo"],"resp":false},{"n":11,"a":"SMF","b":"PCF","k":"sbi","label":"SMPolicyControl Delete","msg":"Npcf_SMPolicyControl_Delete","proto":"SBI · N7","dir":"SMF → PCF","desc":"SMF 通知 PCF 删掉策略关联。","ps":["smPolicyId"],"resp":false},{"n":12,"a":"SMF","b":"UDM","k":"sbi","label":"UECM 注销（SMF）","msg":"Nudm_UECM_Deregistration","proto":"SBI · N10","dir":"SMF → UDM","desc":"SMF 在 UDM 注销该会话的 SMF 登记。","ps":["SUPI","PDU Session ID"],"resp":false},{"n":13,"a":"SMF","b":"AMF","k":"sbi","label":"UpdateSMContext Response","msg":"Nsmf_PDUSession_UpdateSMContext Response（200 / 204）","proto":"SBI · N11（响应）","dir":"SMF → AMF","desc":"SMF 回执：会话上下文已释放。","ps":["—"],"resp":true}]},{"id":"ho","chip":"N2 切换","name":"N2 切换（同一 AMF / SMF 内）· 逐步动画","keys":["UE","源gNB","目标gNB","AMF","SMF","UPF"],"steps":[{"n":1,"a":"源gNB","b":"AMF","k":"nas","label":"Handover Required","msg":"NGAP Handover Required","proto":"N2 · NGAP","dir":"源 gNB → AMF","desc":"源基站决定切换（N2 切换：源与目标之间没有可用的 Xn 口）：带目标小区 ID 与「源到目标透明容器」（里面有 UE 的 RRC 上下文）。","ps":["Target ID","Source-to-Target transparent container","Cause"],"resp":false},{"n":2,"a":"AMF","b":"目标gNB","k":"nas","label":"Handover Request","msg":"NGAP Handover Request","proto":"N2 · NGAP","dir":"AMF → 目标 gNB","desc":"AMF 请求目标基站预留资源：带透明容器、要建立的 PDU 会话列表与 QoS 流。","ps":["QoS Flow 列表","PDU Session 列表","透明容器"],"resp":false},{"n":3,"a":"目标gNB","b":"AMF","k":"nas","label":"Handover Request Acknowledge","msg":"NGAP Handover Request Acknowledge","proto":"N2 · NGAP（响应）","dir":"目标 gNB → AMF","desc":"目标基站回执：空口资源和目标侧 N3 隧道（AN Tunnel Info）已预留。","ps":["Target AN Tunnel Info","QoS Flow 已建立列表"],"resp":true},{"n":4,"a":"AMF","b":"SMF","k":"sbi","label":"UpdateSMContext（HO prepared）","msg":"Nsmf_PDUSession_UpdateSMContext Request（HoState = PREPARED，带目标侧 AN Tunnel Info）","proto":"SBI · N11","dir":"AMF → SMF","desc":"AMF 把目标侧隧道信息交给 SMF，让 SMF 按需更新 N4（建转发 / 切下行）。","ps":["目标侧 AN Tunnel Info","HoState = PREPARED"],"resp":false},{"n":5,"a":"SMF","b":"UPF","k":"n4","label":"PFCP Modification（转发 / 下行）","msg":"PFCP Session Modification Request（建立或更新转发，Update FAR）","proto":"N4 · PFCP","dir":"SMF → UPF","desc":"按需更新 N4：把下行 FAR 指向目标基站（或先建转发隧道）。","ps":["Update FAR","Outer Header Creation"],"resp":false},{"n":6,"a":"UPF","b":"SMF","k":"n4","label":"Modification Response","msg":"PFCP Session Modification Response","proto":"N4 · PFCP（响应）","dir":"UPF → SMF","desc":"UPF 回执。","ps":["Cause"],"resp":true},{"n":7,"a":"SMF","b":"AMF","k":"sbi","label":"UpdateSMContext Response（HO Command）","msg":"Nsmf_PDUSession_UpdateSMContext Response（含 N2 Handover Command Transfer）","proto":"SBI · N11（响应）","dir":"SMF → AMF","desc":"SMF 回 AMF：带上要经源基站交给 UE 的 Handover Command 传输块。","ps":["n2SmInfo = HANDOVER_CMD"],"resp":true},{"n":8,"a":"AMF","b":"源gNB","k":"nas","label":"Handover Command","msg":"NGAP Handover Command","proto":"N2 · NGAP","dir":"AMF → 源 gNB","desc":"AMF 命令源基站执行切换，把 Handover Command 交给它转给 UE。","ps":["Handover Command Transfer"],"resp":false},{"n":9,"a":"源gNB","b":"UE","k":"nas","label":"RRCReconfiguration（HO Command）","msg":"RRCReconfiguration（含 Handover Command：目标小区 + 随机接入配置）","proto":"Uu · RRC","dir":"源 gNB → UE","desc":"源基站把切换命令下发给 UE：去哪个目标小区、怎么接入。","ps":["目标小区 ID","随机接入资源"],"resp":false},{"n":10,"a":"UE","b":"目标gNB","k":"nas","label":"RRCReconfigurationComplete","msg":"目标小区随机接入 + RRCReconfigurationComplete","proto":"Uu · RRC","dir":"UE → 目标 gNB","desc":"UE 在目标小区完成随机接入和 RRC 重配，空口切换生效。","ps":["RACH","RRCReconfigurationComplete"],"resp":false},{"n":11,"a":"目标gNB","b":"AMF","k":"nas","label":"Handover Notify","msg":"NGAP Handover Notify","proto":"N2 · NGAP","dir":"目标 gNB → AMF","desc":"目标基站通知 AMF：UE 已经到我这了。","ps":["—"],"resp":false},{"n":12,"a":"AMF","b":"SMF","k":"sbi","label":"UpdateSMContext（HO complete）","msg":"Nsmf_PDUSession_UpdateSMContext Request（HoState = COMPLETED）","proto":"SBI · N11","dir":"AMF → SMF","desc":"通知 SMF：切换成功，把用户面正式切到目标基站。","ps":["HoState = COMPLETED"],"resp":false},{"n":13,"a":"SMF","b":"UPF","k":"n4","label":"PFCP Modification（下行 → 目标 gNB）","msg":"PFCP Session Modification Request（Update FAR → 目标 gNB TEID）","proto":"N4 · PFCP","dir":"SMF → UPF","desc":"下行隧道切到目标基站。","ps":["Update FAR","Outer Header Creation"],"resp":false},{"n":14,"a":"UPF","b":"SMF","k":"n4","label":"Modification Response","msg":"PFCP Session Modification Response","proto":"N4 · PFCP（响应）","dir":"UPF → SMF","desc":"UPF 回执。","ps":["Cause"],"resp":true},{"n":15,"a":"SMF","b":"AMF","k":"sbi","label":"UpdateSMContext Response","msg":"Nsmf_PDUSession_UpdateSMContext Response","proto":"SBI · N11（响应）","dir":"SMF → AMF","desc":"SMF 回执：用户面切换完成。","ps":["—"],"resp":true},{"n":16,"a":"AMF","b":"源gNB","k":"nas","label":"UE Context Release Command","msg":"NGAP UE Context Release Command","proto":"N2 · NGAP","dir":"AMF → 源 gNB","desc":"AMF 通知源基站释放 UE 的上下文与资源。","ps":["—"],"resp":false},{"n":17,"a":"目标gNB","b":"UPF","k":"usr","label":"用户面走新隧道","msg":"用户面：UE ↔ 目标 gNB ↔ UPF ↔ DN（新隧道）","proto":"GTP-U（用户面）","dir":"UE ⇄ 目标 gNB ⇄ UPF ⇄ DN","desc":"上行用目标 gNB 新分配的 TEID，下行用 SMF 刚改好的 FAR 指向目标 gNB，业务无中断。","ps":["GTP-U","QFI"],"resp":false}]},{"id":"usage","chip":"用量上报与策略","name":"用量上报与计费 / 策略闭环 · 逐步动画","keys":["SMF","PCF","UPF","CHF"],"steps":[{"n":1,"a":"UPF","b":"SMF","k":"n4","label":"Session Report（Usage Report）","msg":"PFCP Session Report Request（Usage Report：URR ID 1，Volume = 100 MB）","proto":"N4 · PFCP","dir":"UPF → SMF","desc":"UPF 里的 URR 到阈值（如 100 MB）：向 SMF 报用量。","ps":["Usage Report","URR ID","Volume（100 MB）"],"resp":false},{"n":2,"a":"SMF","b":"UPF","k":"n4","label":"Session Report Response","msg":"PFCP Session Report Response","proto":"N4 · PFCP（响应）","dir":"SMF → UPF","desc":"SMF 确认收到报告。","ps":["Cause"],"resp":true},{"n":3,"a":"SMF","b":"CHF","k":"sbi","label":"Nchf_ConvergedCharging Update","msg":"Nchf_ConvergedCharging Update Request（用量 100 MB）","proto":"SBI · N40","dir":"SMF → CHF","desc":"SMF 让 CHF 按用量计费，并申请新配额（Granted Units）。","ps":["SUPI","Rating Group","用量 100 MB"],"resp":false},{"n":4,"a":"CHF","b":"SMF","k":"sbi","label":"Charging Update Response","msg":"Nchf_ConvergedCharging Update Response（新配额）","proto":"SBI · N40（响应）","dir":"CHF → SMF","desc":"CHF 返回：已记账，并给出新的配额（Granted Units）。","ps":["Granted Units","配额有效期"],"resp":true},{"n":5,"a":"SMF","b":"PCF","k":"sbi","label":"SMPolicyControl Update（报用量）","msg":"Npcf_SMPolicyControl_Update Request（上报用量，请求新策略）","proto":"SBI · N7","dir":"SMF → PCF","desc":"SMF 告知 PCF：用量已达阈值，请求是否调整策略。","ps":["usedServiceUnit","policyCtrlReqTriggers"],"resp":false},{"n":6,"a":"PCF","b":"SMF","k":"sbi","label":"Policy Update Response","msg":"Npcf_SMPolicyControl_Update Response（新策略决策）","proto":"SBI · N7（响应）","dir":"PCF → SMF","desc":"PCF 返回新策略：不改、降速、或下发新的 PCC 规则。","ps":["pccRules / qosDecs 变更"],"resp":true},{"n":7,"a":"SMF","b":"UPF","k":"n4","label":"PFCP Modification（更新配额 / 规则）","msg":"PFCP Session Modification Request（Update URR / QER / FAR）","proto":"N4 · PFCP","dir":"SMF → UPF","desc":"按新授权更新 URR 阈值、QER 限速或 PDR/FAR。","ps":["Update URR","（可选）Update QER"],"resp":false},{"n":8,"a":"UPF","b":"SMF","k":"n4","label":"Modification Response","msg":"PFCP Session Modification Response","proto":"N4 · PFCP（响应）","dir":"UPF → SMF","desc":"UPF 回执：新配额生效，进入下一轮统计。","ps":["Cause"],"resp":true}]},{"id":"xn","chip":"Xn 切换","name":"Xn 切换（基站间直连，同 AMF / SMF）· 逐步动画","keys":["UE","源gNB","目标gNB","AMF","SMF","UPF"],"steps":[{"n":1,"a":"源gNB","b":"目标gNB","k":"nas","label":"XnAP Handover Preparation","msg":"XnAP Handover Request（经 Xn 口）","proto":"Xn · XnAP（SCTP）","dir":"源 gNB → 目标 gNB","desc":"源与目标之间有 Xn 口：源基站直接把 UE 上下文、要迁移的 PDU 会话与 QoS 流交给目标基站，不需要核心网参与准备工作。","ps":["UE Context","PDU Session 列表","QoS Flow 列表"],"resp":false},{"n":2,"a":"目标gNB","b":"源gNB","k":"nas","label":"Handover Request Acknowledge（Xn）","msg":"XnAP Handover Request Acknowledge","proto":"Xn · XnAP（响应）","dir":"目标 gNB → 源 gNB","desc":"目标基站回执：回新的 RRC 配置（要发给 UE 的 Handover Command）和目标侧 AN Tunnel Info（可含转发隧道，用于切换期间的数据转发）。","ps":["New RRC Config","Target AN Tunnel Info","转发隧道（可选）"],"resp":true},{"n":3,"a":"源gNB","b":"UE","k":"nas","label":"RRCReconfiguration（HO Command）","msg":"RRCReconfiguration（含 Handover Command）","proto":"Uu · RRC","dir":"源 gNB → UE","desc":"源基站把目标基站给的重配命令下发给 UE：去哪个目标小区、怎么随机接入。","ps":["目标小区配置","随机接入资源"],"resp":false},{"n":4,"a":"UE","b":"目标gNB","k":"nas","label":"RRCReconfigurationComplete","msg":"目标小区随机接入 + RRCReconfigurationComplete","proto":"Uu · RRC","dir":"UE → 目标 gNB","desc":"UE 在目标小区完成随机接入与 RRC 重配，空口切换生效；切换期间源侧可能把下行数据转发到目标侧。","ps":["RACH","RRCReconfigurationComplete"],"resp":false},{"n":5,"a":"目标gNB","b":"AMF","k":"nas","label":"Path Switch Request","msg":"NGAP Path Switch Request（N2）","proto":"N2 · NGAP","dir":"目标 gNB → AMF","desc":"目标基站请求核心网把这条会话的下行路径切到自己这边：带新的 AN Tunnel Info（目标侧 N3 地址 + TEID）与要切换的 PDU 会话列表。","ps":["Target AN Tunnel Info","PDU Session 列表","QoS Flow 列表"],"resp":false},{"n":6,"a":"AMF","b":"SMF","k":"sbi","label":"UpdateSMContext（新 AN Tunnel Info）","msg":"Nsmf_PDUSession_UpdateSMContext Request（handover / 带新 AN Tunnel Info）","proto":"SBI · N11","dir":"AMF → SMF","desc":"AMF 把目标基站的隧道信息交给 SMF，让 SMF 更新 N4 的下行转发。","ps":["SM Context Ref","AN Tunnel Info"],"resp":false},{"n":7,"a":"SMF","b":"UPF","k":"n4","label":"PFCP Modification（下行 → 目标 gNB）","msg":"PFCP Session Modification Request（Update FAR）","proto":"N4 · PFCP","dir":"SMF → UPF","desc":"下行 FAR 改指向目标基站 TEID；若切换期间有转发隧道，还要更新相应的 FAR。","ps":["Update FAR","Outer Header Creation"],"resp":false},{"n":8,"a":"UPF","b":"SMF","k":"n4","label":"Modification Response","msg":"PFCP Session Modification Response","proto":"N4 · PFCP（响应）","dir":"UPF → SMF","desc":"UPF 回执。","ps":["Cause"],"resp":true},{"n":9,"a":"SMF","b":"AMF","k":"sbi","label":"UpdateSMContext Response","msg":"Nsmf_PDUSession_UpdateSMContext Response","proto":"SBI · N11（响应）","dir":"SMF → AMF","desc":"SMF 回执：用户面切换完成。","ps":["—"],"resp":true},{"n":10,"a":"AMF","b":"目标gNB","k":"nas","label":"Path Switch Request Acknowledge","msg":"NGAP Path Switch Request Acknowledge","proto":"N2 · NGAP（响应）","dir":"AMF → 目标 gNB","desc":"AMF 确认路径已切换。","ps":["—"],"resp":true},{"n":11,"a":"目标gNB","b":"源gNB","k":"nas","label":"XnAP UE Context Release","msg":"XnAP UE Context Release（经 Xn 口）","proto":"Xn · XnAP","dir":"目标 gNB → 源 gNB","desc":"目标基站通知源基站释放 UE 上下文与资源。","ps":["—"],"resp":false},{"n":12,"a":"目标gNB","b":"UPF","k":"usr","label":"用户面走新隧道","msg":"用户面：UE ↔ 目标 gNB ↔ UPF ↔ DN（新隧道）","proto":"GTP-U（用户面）","dir":"UE ⇄ 目标 gNB ⇄ UPF ⇄ DN","desc":"上行用目标 gNB 在 Path Switch 之前已给过的 TEID，下行用 SMF 刚改好的 FAR 指向目标 gNB，业务不中断。","ps":["GTP-U","QFI"],"resp":false}]}]};
+
+/* ============ 主题 ============ */
+const THEME = {
+  dark: {
+    node: {ext:'#8fb0d8', core:'#5b8cff', user:'#ffb257', sbi:'#2ee0b4', pub:'#b98bff'},
+    edge: '120,170,255',
+    star: '200,225,255',
+    grid: '110,150,215',
+    text: '#dbe7ff',
+    plate: 'rgba(6,12,26,.78)',
+    plateLine: 'rgba(120,165,235,.30)'
+  },
+  light: {
+    node: {ext:'#5b7391', core:'#2f62d8', user:'#d97706', sbi:'#0f9e82', pub:'#7c3aed'},
+    edge: '60,110,190',
+    star: '90,130,190',
+    grid: '90,125,185',
+    text: '#0f2544',
+    plate: 'rgba(255,255,255,.90)',
+    plateLine: 'rgba(30,80,150,.22)'
+  }
+};
+let theme = 'dark';
+const TH = () => THEME[theme];
+const ZONE_CN = {ext:'接入与外部', core:'控制面核心', user:'用户面', sbi:'SBA 服务网元', pub:'公共服务'};
+
+/* ============ 3D 基础 ============ */
+const cv = document.getElementById('stage');
+const ctx = cv.getContext('2d');
+let W = 0, H = 0, DPR = 1;
+function fit(){
+  DPR = Math.min(2, window.devicePixelRatio || 1);
+  W = cv.clientWidth; H = cv.clientHeight;
+  cv.width = Math.round(W * DPR); cv.height = Math.round(H * DPR);
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+}
+window.addEventListener('resize', fit);
+
+const cam = {yaw: 0.62, pitch: -0.30, dist: 3.35, tYaw: 0.62, tPitch: -0.30, tDist: 3.35};
+
+function rot(p){
+  const cy = Math.cos(cam.yaw), sy = Math.sin(cam.yaw);
+  const cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch);
+  const x = p[0] * cy - p[2] * sy;
+  const z = p[0] * sy + p[2] * cy;
+  const y = p[1] * cp - z * sp;
+  const z2 = p[1] * sp + z * cp;
+  const s = cam.dist / Math.max(0.45, cam.dist + z2 * 1.15);
+  const k = Math.min(H * 0.50, W * 0.38) * s;
+  return {x: W / 2 + x * k, y: H * 0.47 + y * k, z: z2, s: s, k: k};
+}
+
+/* ============ 网元坐标 ============ */
+const ZONE_R = {pub: 0.34, sbi: 0.94, core: 0.66, user: 0.86, ext: 1.24};
+const GOLD = Math.PI * (3 - Math.sqrt(5));
+const ZONE_PHASE = {pub: 0.0, sbi: 0.7, core: 1.9, user: 3.1, ext: 4.4};
+const ZONE_TILT  = {pub: 0.0, sbi: 0.30, core: -0.10, user: 0.55, ext: 0.18};
+
+const NODES = DATA.nodes.map(n => Object.assign({}, n));
+const byZone = {};
+NODES.forEach(n => (byZone[n.z] = byZone[n.z] || []).push(n));
+Object.keys(ZONE_R).forEach(z => {
+  const arr = byZone[z] || [];
+  const R = ZONE_R[z];
+  arr.forEach((n, i) => {
+    const t = (i + 0.5) / Math.max(1, arr.length);
+    const phi = Math.acos(1 - 2 * t);
+    const theta = GOLD * i + ZONE_PHASE[z];
+    let x = R * Math.sin(phi) * Math.cos(theta);
+    let y = R * Math.cos(phi) * Math.sin(1.0) * 0.9;
+    let zz = R * Math.sin(phi) * Math.sin(theta);
+    const tilt = ZONE_TILT[z];
+    const y2 = y * Math.cos(tilt) - zz * Math.sin(tilt);
+    const z3 = y * Math.sin(tilt) + zz * Math.cos(tilt);
+    n.p = [x, y2, z3];
+    n.r = 0.074 + (z === 'core' ? 0.018 : 0) + (z === 'pub' ? 0.006 : 0);
+  });
+});
+const NMAP = {};
+NODES.forEach(n => NMAP[n.id] = n);
+
+/* 星空 */
+const STARS = [];
+for (let i = 0; i < 170; i++){
+  const r = 2.6 + Math.random() * 1.6;
+  const th = Math.random() * Math.PI * 2, ph = Math.acos(2 * Math.random() - 1);
+  STARS.push([r * Math.sin(ph) * Math.cos(th), r * Math.cos(ph), r * Math.sin(ph) * Math.sin(th), 0.35 + Math.random() * 0.65]);
+}
+
+/* ============ 状态 ============ */
+const state = {
+  mode: 'explore',
+  sel: null,
+  hover: null,
+  flow: 0,
+  step: -1,
+  playing: false,
+  speed: 1,
+  t: 0,
+  edgePulse: 0
+};
+
+const KCOLOR = {nas:'#6ea8ff', sbi:'#b98bff', n4:'#ffb257', usr:'#2ee0b4', acc:'#8fb0d8'};
+
+const flows = DATA.flows;
+const edges = DATA.edges;
+
+/* ============ 相机交互 ============ */
+let dragging = false, lastX = 0, lastY = 0, moved = 0, idleAt = performance.now();
+cv.addEventListener('pointerdown', e => {
+  dragging = true; moved = 0; lastX = e.clientX; lastY = e.clientY;
+  cv.classList.add('dragging'); cv.setPointerCapture(e.pointerId);
+});
+cv.addEventListener('pointermove', e => {
+  if (dragging){
+    const dx = e.clientX - lastX, dy = e.clientY - lastY;
+    moved += Math.abs(dx) + Math.abs(dy);
+    cam.tYaw += dx * 0.006;
+    cam.tPitch = Math.max(-1.15, Math.min(1.15, cam.tPitch + dy * 0.005));
+    lastX = e.clientX; lastY = e.clientY;
+    idleAt = performance.now();
+  } else {
+    hoverTest(e.clientX, e.clientY);
+  }
+});
+cv.addEventListener('pointerup', e => {
+  dragging = false; cv.classList.remove('dragging');
+  idleAt = performance.now();
+  if (moved < 6){ clickTest(e.clientX, e.clientY); }
+});
+cv.addEventListener('wheel', e => {
+  e.preventDefault();
+  cam.tDist = Math.max(2.1, Math.min(7.2, cam.tDist + e.deltaY * 0.0016));
+  idleAt = performance.now();
+}, {passive: false});
+
+/* ============ 绘制 ============ */
+function hexA(hex, a){
+  const h = hex.replace('#','');
+  const n = parseInt(h.length === 3 ? h.split('').map(c=>c+c).join('') : h, 16);
+  return `rgba(${(n>>16)&255},${(n>>8)&255},${n&255},${a})`;
+}
+function rainbow(t){
+  const h = 285 - 285 * Math.max(0, Math.min(1, t));
+  return `hsl(${h} 92% 62%)`;
+}
+function zoneColor(z){ return TH().node[z] || TH().node.sbi; }
+
+function drawStars(){
+  const c = TH().star;
+  STARS.forEach(s => {
+    const pr = rot(s);
+    const a = Math.max(0, Math.min(0.9, 0.55 * s[3] * pr.s));
+    ctx.fillStyle = `rgba(${c},${a})`;
+    const r = Math.max(0.4, 0.7 * pr.s + 0.3);
+    ctx.beginPath(); ctx.arc(pr.x, pr.y, r, 0, 7); ctx.fill();
+  });
+}
+function drawGrid(){
+  const c = TH().grid;
+  for (let r = 1; r <= 3; r++){
+    const R = r * 0.42 + 0.10;
+    for (let j = 0; j < 2; j++){
+      const tilt = j ? 0.9 : -0.35;
+      ctx.beginPath();
+      for (let i = 0; i <= 64; i++){
+        const th = i / 64 * Math.PI * 2;
+        let x = R * Math.cos(th), y = 0, z = R * Math.sin(th);
+        const y2 = y * Math.cos(tilt) - z * Math.sin(tilt);
+        const z2 = y * Math.sin(tilt) + z * Math.cos(tilt);
+        const pr = rot([x, y2, z2]);
+        i ? ctx.lineTo(pr.x, pr.y) : ctx.moveTo(pr.x, pr.y);
+      }
+      ctx.strokeStyle = `rgba(${c},0.075)`; ctx.lineWidth = 1; ctx.stroke();
+    }
+  }
+}
+function edgePath(a, b, segs){
+  const A = NMAP[a].p, B = NMAP[b].p;
+  const mid = [(A[0]+B[0])/2, (A[1]+B[1])/2, (A[2]+B[2])/2];
+  const len = Math.hypot(mid[0], mid[1], mid[2]) || 1;
+  const bulge = 1.16;
+  const C = [mid[0]/len*bulge*(len*0.92), mid[1]/len*bulge*(len*0.92), mid[2]/len*bulge*(len*0.92)];
+  const pts = [];
+  const n = segs || 18;
+  for (let i = 0; i <= n; i++){
+    const t = i / n, mt = 1 - t;
+    const p = [
+      mt*mt*A[0] + 2*mt*t*C[0] + t*t*B[0],
+      mt*mt*A[1] + 2*mt*t*C[1] + t*t*B[1],
+      mt*mt*A[2] + 2*mt*t*C[2] + t*t*B[2]
+    ];
+    pts.push(rot(p));
+  }
+  return pts;
+}
+function strokePts(pts, style, width, dash){
+  ctx.beginPath();
+  pts.forEach((p, i) => i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y));
+  ctx.strokeStyle = style; ctx.lineWidth = width;
+  if (dash) ctx.setLineDash(dash); else ctx.setLineDash([]);
+  ctx.stroke();
+  ctx.setLineDash([]);
+}
+
+function activeStep(){
+  if (state.mode !== 'flow') return null;
+  const f = flows[state.flow];
+  if (!f || state.step < 0 || state.step >= f.steps.length) return null;
+  return f.steps[state.step];
+}
+function drawEdges(){
+  const cur = activeStep();
+  const c = TH().edge;
+  edges.forEach((e, ei) => {
+    const pts = edgePath(e.a, e.b);
+    const isCur = cur && ((cur.a === e.a && cur.b === e.b) || (cur.a === e.b && cur.b === e.a));
+    if (isCur){
+      const t = state.step / Math.max(1, flows[state.flow].steps.length - 1);
+      const col = rainbow(t);
+      ctx.save();
+      ctx.shadowColor = col; ctx.shadowBlur = 18;
+      strokePts(pts, col, 3.2);
+      ctx.restore();
+      // 端点脉冲
+      [pts[0], pts[pts.length-1]].forEach(p => {
+        ctx.beginPath(); ctx.arc(p.x, p.y, 5 + 2*Math.sin(state.edgePulse), 0, 7);
+        ctx.fillStyle = hexA('#ffffff', 0.85); ctx.fill();
+      });
+      // 流动粒子
+      const n = 3;
+      for (let i = 0; i < n; i++){
+        const u = ((state.t * 0.55 + i / n) % 1);
+        const idx = Math.floor(u * (pts.length - 1));
+        const p = pts[idx];
+        const r = 2.6 * p.s + 1.2;
+        ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, 7);
+        ctx.fillStyle = rainbow((t + u * 0.22) % 1); ctx.fill();
+      }
+      return;
+    }
+    const dim = state.mode === 'flow' ? 0.09 : 0.30;
+    strokePts(pts, hexA(KCOLOR[e.k] || '#7ba7e0', dim), state.mode === 'flow' ? 1.0 : 1.35);
+
+    // 探索模式下每条链路有一粒缓慢流动的光点，让静态拓扑"活"起来
+    if (state.mode !== 'flow'){
+      const u = (state.t * 0.10 + ei * 0.137) % 1;
+      const p = pts[Math.floor(u * (pts.length - 1))];
+      if (p && p.s > 0.3){
+        ctx.beginPath(); ctx.arc(p.x, p.y, Math.max(1.2, 2.1 * p.s), 0, 7);
+        ctx.fillStyle = hexA(KCOLOR[e.k] || '#7ba7e0', 0.8); ctx.fill();
+      }
+    }
+  });
+}
+function drawNodes(){
+  const cur = activeStep();
+  const hiSet = {};
+  if (cur){ hiSet[cur.a] = 2; hiSet[cur.b] = 2; }
+  if (state.sel){ hiSet[state.sel] = 3; }
+  if (state.hover){ hiSet[state.hover] = Math.max(hiSet[state.hover] || 0, 2); }
+
+  const order = NODES.map(n => ({n, pr: rot(n.p)})).sort((a,b) => a.pr.z - b.pr.z);
+  order.forEach(({n, pr}) => {
+    const base = zoneColor(n.z);
+    const appear = Math.min(1, Math.max(0, (state.t - 0.1) / 0.85));
+    const ease = 1 - Math.pow(1 - appear, 3);
+    const pulse = 1 + 0.03 * Math.sin(state.t * 1.9 + (n.p[0] + n.p[1]) * 3.7);
+    const r = Math.max(2.2, n.r * pr.k * 0.72 * ease * pulse);
+    const hi = hiSet[n.id] || 0;
+    const dep = Math.max(0, Math.min(1, (pr.s - 0.66) / 0.95));
+    const alpha = (hi ? 1 : (state.mode === 'flow' ? 0.55 : 0.82)) * Math.max(0.15, ease) * (0.58 + 0.42 * dep);
+
+    // 光晕
+    const g = ctx.createRadialGradient(pr.x, pr.y, r * 0.2, pr.x, pr.y, r * (hi ? 3.6 : 2.4));
+    g.addColorStop(0, hexA(base, 0.55 * alpha));
+    g.addColorStop(0.45, hexA(base, 0.16 * alpha));
+    g.addColorStop(1, hexA(base, 0));
+    ctx.beginPath(); ctx.arc(pr.x, pr.y, r * (hi ? 3.6 : 2.4), 0, 7);
+    ctx.fillStyle = g; ctx.fill();
+
+    // 球体
+    const gb = ctx.createRadialGradient(pr.x - r*0.35, pr.y - r*0.4, r*0.1, pr.x, pr.y, r);
+    gb.addColorStop(0, hexA(base, 0.98));
+    gb.addColorStop(0.55, hexA(base, 0.80));
+    gb.addColorStop(1, hexA(base, 0.42));
+    ctx.beginPath(); ctx.arc(pr.x, pr.y, r, 0, 7);
+    ctx.fillStyle = gb; ctx.fill();
+
+    if (hi >= 2){
+      ctx.beginPath(); ctx.arc(pr.x, pr.y, r + 3.4, 0, 7);
+      ctx.strokeStyle = hexA('#ffffff', 0.55); ctx.lineWidth = 1.1; ctx.stroke();
+    }
+
+    // 标签
+    const showLabel = pr.s > 0.42 || hi;
+    if (showLabel){
+      const txt = n.id;
+      ctx.font = `${hi ? 700 : 600} ${Math.max(10, Math.min(15, 12.2 * pr.s))}px ui-monospace, "SFMono-Regular", Consolas, monospace`;
+      const w = ctx.measureText(txt).width;
+      const padX = 6, padY = 4;
+      const bx = pr.x - w/2 - padX, by = pr.y + r + 4;
+      const bw = w + padX*2, bh = 15 + padY;
+      ctx.beginPath();
+      const rr = 5;
+      ctx.moveTo(bx+rr, by); ctx.lineTo(bx+bw-rr, by); ctx.quadraticCurveTo(bx+bw, by, bx+bw, by+rr);
+      ctx.lineTo(bx+bw, by+bh-rr); ctx.quadraticCurveTo(bx+bw, by+bh, bx+bw-rr, by+bh);
+      ctx.lineTo(bx+rr, by+bh); ctx.quadraticCurveTo(bx, by+bh, bx, by+bh-rr);
+      ctx.lineTo(bx, by+rr); ctx.quadraticCurveTo(bx, by, bx+rr, by);
+      ctx.closePath();
+      ctx.fillStyle = hi ? hexA(base, 0.95) : TH().plate; ctx.fill();
+      ctx.strokeStyle = TH().plateLine; ctx.lineWidth = 1; ctx.stroke();
+      ctx.fillStyle = hi ? '#ffffff' : TH().text;
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(txt, pr.x, by + bh/2 + 0.5);
+      ctx.textAlign = 'start'; ctx.textBaseline = 'alphabetic';
+    }
+    n._pr = pr; n._r = r;
+  });
+}
+
+/* 当前步骤消息标签（画在中点） */
+function drawStepTag(){
+  const cur = activeStep();
+  if (!cur) return;
+  const pts = edgePath(cur.a, cur.b);
+  const p = pts[Math.floor(pts.length * 0.5)];
+  const t = state.step / Math.max(1, flows[state.flow].steps.length - 1);
+  const col = rainbow(t);
+  const txt = `#${cur.n} ${cur.label}`;
+  ctx.font = '600 11.5px "PingFang SC","Microsoft YaHei",sans-serif';
+  const w = ctx.measureText(txt).width;
+  const bw = w + 20, bh = 22;
+  const bx = p.x - bw/2, by = p.y - bh - 12;
+  ctx.save();
+  ctx.shadowColor = col; ctx.shadowBlur = 14;
+  ctx.beginPath();
+  const rr = 7;
+  ctx.moveTo(bx+rr, by); ctx.lineTo(bx+bw-rr, by); ctx.quadraticCurveTo(bx+bw, by, bx+bw, by+rr);
+  ctx.lineTo(bx+bw, by+bh-rr); ctx.quadraticCurveTo(bx+bw, by+bh, bx+bw-rr, by+bh);
+  ctx.lineTo(bx+rr, by+bh); ctx.quadraticCurveTo(bx, by+bh, bx, by+bh-rr);
+  ctx.lineTo(bx, by+rr); ctx.quadraticCurveTo(bx, by, bx+rr, by);
+  ctx.closePath();
+  ctx.fillStyle = TH().plate; ctx.fill();
+  ctx.strokeStyle = col; ctx.lineWidth = 1.3; ctx.stroke();
+  ctx.restore();
+  ctx.fillStyle = col;
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText(txt, p.x, by + bh/2 + 0.5);
+  ctx.textAlign = 'start'; ctx.textBaseline = 'alphabetic';
+}
+
+/* ============ 主循环 ============ */
+let prevT = performance.now();
+function frame(now){
+  const dt = Math.min(0.05, (now - prevT) / 1000); prevT = now;
+  state.t += dt; state.edgePulse += dt * 3.2;
+
+  if (!dragging && now - idleAt > 2600) cam.tYaw += dt * 0.075;
+
+  cam.yaw += (cam.tYaw - cam.yaw) * Math.min(1, dt * 9);
+  cam.pitch += (cam.tPitch - cam.pitch) * Math.min(1, dt * 9);
+  cam.dist += (cam.tDist - cam.dist) * Math.min(1, dt * 6);
+
+  ctx.clearRect(0, 0, W, H);
+  drawStars();
+  drawGrid();
+  drawEdges();
+  drawNodes();
+  drawStepTag();
+
+  if (state.playing){
+    state._acc = (state._acc || 0) + dt * state.speed;
+    if (state._acc > 1.15){ state._acc = 0; advance(1); }
+  }
+  requestAnimationFrame(frame);
+}
+
+/* ============ 交互逻辑 ============ */
+function hoverTest(mx, my){
+  let best = null, bd = 1e9;
+  NODES.forEach(n => {
+    if (!n._pr) return;
+    const d = Math.hypot(n._pr.x - mx, n._pr.y - my);
+    if (d < Math.max(14, n._r + 8) && d < bd){ bd = d; best = n.id; }
+  });
+  if (best !== state.hover){
+    state.hover = best;
+    cv.style.cursor = best ? 'pointer' : 'grab';
+  }
+}
+function clickTest(mx, my){
+  hoverTest(mx, my);
+  if (state.hover){ selectNode(state.hover); }
+  else { state.sel = null; renderPanel(); }
+}
+function selectNode(id){
+  state.sel = id;
+  const n = NMAP[id];
+  // 相机转到该网元方向附近
+  const p = n.p;
+  cam.tYaw = Math.atan2(p[0], p[2]) + Math.PI * 0.02;
+  cam.tPitch = -Math.atan2(p[1], Math.hypot(p[0], p[2])) * 0.9;
+  renderPanel();
+}
+
+function renderPanel(){
+  const el = document.getElementById('panel');
+  if (state.mode === 'flow'){ renderStepPanel(); return; }
+  if (!state.sel){ el.classList.add('hide'); return; }
+  const n = NMAP[state.sel];
+  const col = zoneColor(n.z);
+  const peers = edges.filter(e => e.a === n.id || e.b === n.id)
+    .map(e => (e.a === n.id ? e.b : e.a) + ' · ' + e.label);
+  el.classList.remove('hide');
+  el.innerHTML = `
+    <div class="p-top">
+      <span class="p-dot" style="color:${col}; background:${col}"></span>
+      <div>
+        <div class="p-ttl">${n.id} · ${n.cn}</div>
+        <div class="p-sub">${ZONE_CN[n.z] || ''}${n.sub ? ' · ' + n.sub : ''}</div>
+      </div>
+    </div>
+    <div class="p-sec"><h4>核心职责</h4><p>${n.desc}</p></div>
+    ${n.ifaces && n.ifaces.length ? `<div class="p-sec"><h4>接口 / 参考点</h4><div class="tags">${n.ifaces.map(x => `<span class="tag hi">${x}</span>`).join('')}</div></div>` : ''}
+    ${peers.length ? `<div class="p-sec"><h4>连接的对端</h4><div class="tags">${peers.map(x => `<span class="tag">${x}</span>`).join('')}</div></div>` : ''}
+    ${n.tip ? `<div class="p-sec"><h4>提示</h4><p>${n.tip}</p></div>` : ''}
+    <div class="p-sec"><h4>源码位置</h4><div class="p-mono">free5GC：${n.dir || '—'}<br>open5gs：${n.o5 || '—'}</div></div>
+  `;
+}
+function renderStepPanel(){
+  const el = document.getElementById('panel');
+  const f = flows[state.flow];
+  if (!f || state.step < 0){ el.classList.add('hide'); return; }
+  const s = f.steps[state.step];
+  const t = state.step / Math.max(1, f.steps.length - 1);
+  const col = rainbow(t);
+  el.classList.remove('hide');
+  el.innerHTML = `
+    <div class="p-top">
+      <span class="p-dot" style="color:${col}; background:${col}"></span>
+      <div>
+        <div class="p-ttl">第 ${s.n} 步 · ${s.label}</div>
+        <div class="p-sub">${s.dir}</div>
+      </div>
+    </div>
+    <div class="p-sec"><h4>报文 / 协议</h4><p>${s.msg}</p><div class="p-mono" style="margin-top:4px">${s.proto}</div></div>
+    <div class="p-sec"><h4>这一步在干什么</h4><p>${s.desc}</p></div>
+    ${s.ps && s.ps.length ? `<div class="p-sec"><h4>关键参数</h4><div class="tags">${s.ps.map(x => `<span class="tag">${x}</span>`).join('')}</div></div>` : ''}
+    <div class="p-sec"><h4>所在流程</h4><div class="p-mono">${f.chip} · 共 ${f.steps.length} 步</div></div>
+  `;
+}
+
+function setMode(m){
+  state.mode = m;
+  document.querySelectorAll('#modeSeg button').forEach(b => b.classList.toggle('on', b.dataset.mode === m));
+  document.getElementById('flowbar').classList.toggle('hide', m !== 'flow');
+  document.getElementById('legend').classList.toggle('hide', m === 'flow');
+  document.getElementById('hint').classList.toggle('gone', true);
+  if (m === 'flow'){
+    if (state.step < 0) { state.step = 0; }
+    renderPanel(); updateTransport();
+  } else {
+    state.playing = false;
+    document.getElementById('play').textContent = '▶ 播放';
+    state.step = -1;
+    document.getElementById('rainbow').querySelector('i').style.width = '0%';
+    document.getElementById('cnt').textContent = '—';
+    document.getElementById('nowmsg').textContent = '';
+    renderPanel();
+  }
+}
+function advance(d){
+  const f = flows[state.flow];
+  const next = Math.max(0, Math.min(f.steps.length - 1, state.step + d));
+  if (next === state.step && d > 0 && state.playing){
+    state.playing = false;
+    document.getElementById('play').textContent = '▶ 重播';
+    return;
+  }
+  state.step = next;
+  renderPanel(); updateTransport();
+  if (next >= f.steps.length - 1 && state.playing){
+    state.playing = false;
+    document.getElementById('play').textContent = '▶ 重播';
+  }
+}
+function updateTransport(){
+  const f = flows[state.flow];
+  const t = state.step < 0 ? 0 : (state.step + 1) / f.steps.length;
+  document.getElementById('rainbow').querySelector('i').style.width = (t * 100).toFixed(1) + '%';
+  document.getElementById('cnt').textContent = `${state.step + 1} / ${f.steps.length}`;
+  const s = f.steps[state.step];
+  document.getElementById('nowmsg').textContent = s ? `${s.a} → ${s.b} · ${s.label}` : '';
+}
+
+/* 流程按钮 */
+function buildFlowBar(){
+  const bar = document.getElementById('flowbar');
+  flows.forEach((f, i) => {
+    const b = document.createElement('button');
+    b.className = 'fchip' + (i === 0 ? ' on' : '');
+    b.innerHTML = `<i></i><span>${f.chip}</span><em>${f.steps.length}</em>`;
+    b.onclick = () => {
+      state.flow = i; state.step = 0; state.playing = false;
+      document.getElementById('play').textContent = '▶ 播放';
+      document.querySelectorAll('.fchip').forEach(x => x.classList.remove('on'));
+      b.classList.add('on');
+      renderPanel(); updateTransport();
+    };
+    bar.appendChild(b);
+  });
+}
+
+/* ============ 控件 ============ */
+document.querySelectorAll('#modeSeg button').forEach(b => b.onclick = () => setMode(b.dataset.mode));
+document.querySelectorAll('#themeSeg button').forEach(b => b.onclick = () => {
+  theme = b.dataset.theme;
+  document.body.className = 'theme-' + theme;
+  document.querySelectorAll('#themeSeg button').forEach(x => x.classList.toggle('on', x === b));
+  renderLegend();
+});
+document.getElementById('prev').onclick = () => { if (state.mode !== 'flow') setMode('flow'); state.playing = false; document.getElementById('play').textContent = '▶ 播放'; advance(-1); };
+document.getElementById('next').onclick = () => { if (state.mode !== 'flow') setMode('flow'); state.playing = false; document.getElementById('play').textContent = '▶ 播放'; advance(1); };
+document.getElementById('reset').onclick = () => {
+  if (state.mode !== 'flow') return;
+  state.step = 0; state.playing = false;
+  document.getElementById('play').textContent = '▶ 播放';
+  renderPanel(); updateTransport();
+};
+document.getElementById('play').onclick = () => {
+  if (state.mode !== 'flow') setMode('flow');
+  const f = flows[state.flow];
+  if (state.step >= f.steps.length - 1) state.step = -1;
+  state.playing = !state.playing;
+  state._acc = 0;
+  document.getElementById('play').textContent = state.playing ? '❚❚ 暂停' : '▶ 播放';
+  if (!state.playing){ renderPanel(); }
+};
+document.querySelectorAll('#speedBox button').forEach(b => b.onclick = () => {
+  state.speed = parseFloat(b.dataset.sp);
+  document.querySelectorAll('#speedBox button').forEach(x => x.classList.toggle('on', x === b));
+});
+
+/* 图例 */
+function renderLegend(){
+  const el = document.getElementById('legend');
+  const keys = ['ext', 'core', 'user', 'sbi', 'pub'];
+  el.innerHTML = keys.map(z => {
+    const cnt = (byZone[z] || []).length;
+    return `<div><i style="color:${zoneColor(z)}"></i><span>${ZONE_CN[z]}</span><em>${cnt}</em></div>`;
+  }).join('');
+}
+
+/* 键盘 */
+window.addEventListener('keydown', e => {
+  if (e.key === 'ArrowRight'){ document.getElementById('next').click(); }
+  if (e.key === 'ArrowLeft'){ document.getElementById('prev').click(); }
+  if (e.key === ' '){ e.preventDefault(); document.getElementById('play').click(); }
+});
+
+/* ============ 启动 ============ */
+fit();
+buildFlowBar();
+renderLegend();
+renderPanel();
+requestAnimationFrame(frame);
+setTimeout(() => document.getElementById('hint').classList.add('gone'), 6000);
+</script>
+</body>
+</html>
