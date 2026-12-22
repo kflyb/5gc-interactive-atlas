@@ -21,7 +21,7 @@
 
 | 内容 | 涉及文件 | 适用许可 |
 |---|---|---|
-| 程序代码（HTML/CSS/JavaScript/Python） | `index.html`、`5GC交互图册.html`、`gen_*.py` | MIT（见 [LICENSE](./LICENSE)） |
+| 程序代码（HTML/CSS/JavaScript/Python） | `index.html`、`ring.html`、`tools/gen_*.py` | MIT（见 [LICENSE](./LICENSE)） |
 | 文档与图文内容（文字说明、流程图、时序图、报文示例） | 全部 `.md`、`.docx`、`.png` 及 HTML 页面内的文案 | CC BY-NC 4.0（本文件） |
 
 ---

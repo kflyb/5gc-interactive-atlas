@@ -1,6 +1,10 @@
 # 5GC 交互图册 · 5G 核心网信令流程中文可视化
 
-一个**单文件、离线可用**的 5G 核心网（5GC）学习与讲解材料。用浏览器打开 `5GC交互图册.html` 即可，不需要安装任何环境、不需要联网。
+[![在线访问](https://img.shields.io/badge/%E5%9C%A8%E7%BA%BF%E7%9B%B4%E6%8E%A5%E7%9C%8B-GitHub%20Pages-2ea44f)](https://kflyb.github.io/5gc-interactive-atlas/)
+[![许可](https://img.shields.io/badge/%E8%AE%B8%E5%8F%AF-%E5%86%85%E5%AE%B9%20CC%20BY--NC%204.0%20%C2%B7%20%E4%BB%A3%E7%A0%81%20MIT-blue)](./LICENSE-CONTENT.md)
+[![单文件](https://img.shields.io/badge/%E5%8D%95%E6%96%87%E4%BB%B6-%E7%A6%BB%E7%BA%BF%E5%8F%AF%E7%94%A8-informational)](https://kflyb.github.io/5gc-interactive-atlas/)
+
+一个**单文件、离线可用**的 5G 核心网（5GC）学习与讲解材料。用浏览器打开 `index.html`（图册版）或 `ring.html`（星环版）即可，不需要安装任何环境、不需要联网。
 
 面向：刚接触 5GC 的研发 / 测试 / 运维人员，以及需要对外讲清楚"一条 PDU 会话到底经过了哪些网元、发了什么消息"的汇报场景。
 
@@ -54,9 +58,19 @@ SUPI、SUCI、GPSI、DNN、S-NSSAI、F-TEID、PDR / FAR / QER / URR、Session-AM
 ## 用法
 
 1. 打开 **https://kflyb.github.io/5gc-interactive-atlas/** 直接看；
-2. 需要离线 / 内网演示时，下载 `index.html`（或 `5GC交互图册.html`，两者内容相同）
+2. 需要离线 / 内网演示时，把 `index.html`（图册版）或 `ring.html`（星环版）另存为本地文件
 3. 双击用 Chrome / Edge 打开（离线可用，文件自包含，无外部依赖）
 4. 汇报时按 `F11` 全屏；右侧报文区可「放大」「复制」
+
+## 仓库结构
+
+| 路径 | 说明 |
+|---|---|
+| `index.html` | 图册版（Pages 首页，288 KB，自包含） |
+| `ring.html` | 星环版（三维网元拓扑 + 彩虹信令） |
+| `5G核心网流程与网元说明.docx` | 图文版说明文档，适合打印/离线传阅 |
+| `01_会话建立时序图.png`、`02_网元接口关系图.png` | 静态大图，可直接插进 PPT |
+| `tools/` | 生成脚本与模板，与阅读无关，可忽略 |
 
 ## 关于报文示例
 
@@ -79,7 +93,7 @@ SUPI、SUCI、GPSI、DNN、S-NSSAI、F-TEID、PDR / FAR / QER / URR、Session-AM
 | 范围 | 涉及文件 | 许可 |
 |---|---|---|
 | 文档与图文内容 | 各 `.md`、`.docx`、`.png`，以及 HTML 页面内的文字说明、流程图、报文示例 | **CC BY-NC 4.0**（署名 · 非商业性使用）— 见 [LICENSE-CONTENT.md](./LICENSE-CONTENT.md) |
-| 程序代码 | HTML 内的 HTML/CSS/JS、`gen_*.py` | **MIT** — 见 [LICENSE](./LICENSE) |
+| 程序代码 | HTML 内的 HTML/CSS/JS、`tools/gen_*.py` | **MIT** — 见 [LICENSE](./LICENSE) |
 
 简单说：**学习、转载、课堂讲解、内部培训都可以，注明出处即可；不能拿去卖钱或做收费交付。** 需要商用请单独联系作者授权。
 
